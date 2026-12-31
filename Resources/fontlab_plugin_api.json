@@ -1,0 +1,2380 @@
+{
+  "schema_version": 1,
+  "title": "FontLab 9 Python plugin API",
+  "runtime": "Embedded Python 3.11 and PythonQt",
+  "imports": {
+    "ext": "from fontlab import extensions as ext",
+    "glyphscompat": "from fontlab import glyphscompat"
+  },
+  "conventions": [
+    "Signatures omit the bound self parameter. Declare self first for callbacks.",
+    "Defaults are Python expressions encoded as strings. An absent default is distinct from None.",
+    "Use only the two imports listed above for the managed modules. Other receiver names are descriptive.",
+    "Fields of PluginStatus and MenuItem represent dict keys and tuple positions respectively."
+  ],
+  "sections": [
+    {
+      "title": "Registration and installation",
+      "intro": "Import `from fontlab import extensions as ext` in the file you run. FontLab supplies the GUI thread, workspace and PythonQt. Use these APIs on that thread. The public modules are opt-in. Existing wildcard imports retain their old names.",
+      "members": [
+        "ext.register",
+        "ext.unload",
+        "ext.install",
+        "ext.context",
+        "ext.Panel",
+        "Panel.title",
+        "Panel.id",
+        "Panel.context",
+        "Panel.selection",
+        "Panel.save_state",
+        "Panel.restore_state",
+        "Panel.dispose",
+        "ext.Tool",
+        "Tool.title",
+        "Tool.id",
+        "Tool.context",
+        "Tool.selection",
+        "Tool.save_state",
+        "Tool.restore_state",
+        "Tool.dispose"
+      ]
+    },
+    {
+      "title": "Panels",
+      "intro": "Subclass `ext.Panel`. FontLab creates one instance per registered class, calls `build` and owns the docking shell. Keep setup that needs a host or an assigned key out of the constructor. An optional constructor takes only `self`.",
+      "members": [
+        "Panel.icon",
+        "Panel.minimum_size",
+        "Panel.font_size",
+        "Panel.default_edge",
+        "Panel.build",
+        "Panel.update",
+        "Panel.show",
+        "Panel.hide"
+      ]
+    },
+    {
+      "title": "Builder and field controls",
+      "intro": "The argument `ui` and every builder returned by `row` or `column` support these calls. Text and button widgets are direct PythonQt objects when created with `label` or `button`. Value fields return a Control. Pass optional arguments after `*` by name. Use `field.value` and `field.widget` as properties.",
+      "members": [
+        "ui.layout",
+        "ui.row",
+        "ui.column",
+        "ui.widget",
+        "ui.label",
+        "ui.button",
+        "ui.number",
+        "ui.text",
+        "ui.checkbox",
+        "ui.choice",
+        "ui.list",
+        "ui.slider",
+        "Control.value",
+        "Control.widget"
+      ]
+    },
+    {
+      "title": "Tool options and capabilities",
+      "intro": "Subclass `ext.Tool`. A menu entry is always created. Set options as class attributes. A class can implement just one callback. The common title, ID, context, selection and reload hooks are in Registration and installation.",
+      "members": [
+        "Tool.mode",
+        "Tool.capabilities",
+        "capability.select_nodes",
+        "capability.marquee",
+        "capability.snap",
+        "capability.pan",
+        "capability.zoom",
+        "capability.auto_scroll",
+        "Tool.tooltip",
+        "Tool.icon",
+        "Tool.cursor",
+        "Tool.cursor_size",
+        "Tool.cursor_hotspot"
+      ]
+    },
+    {
+      "title": "Tool callbacks",
+      "intro": "These are methods you implement. Add `self` before the parameters shown. Arguments are delivered positionally. Omitted callbacks do nothing unless a fallback is described. During a managed drag, press data is captured, the threshold is crossed, then begin_drag runs once. Each move and the final release run drag. A successful end_drag precedes the native commit.",
+      "members": [
+        "Tool.activate",
+        "Tool.deactivate",
+        "Tool.accept",
+        "Tool.click",
+        "Tool.double_click",
+        "Tool.hover",
+        "Tool.pointer_left",
+        "Tool.cancel_press",
+        "Tool.begin_drag",
+        "Tool.drag",
+        "Tool.end_drag",
+        "Tool.cancel_drag",
+        "Tool.paint",
+        "Tool.context_menu",
+        "MenuItem.label",
+        "MenuItem.callback",
+        "MenuItem.enabled",
+        "Tool.mouse_pressed",
+        "Tool.mouse_moved",
+        "Tool.mouse_released",
+        "Tool.key_pressed",
+        "Tool.key_released"
+      ]
+    },
+    {
+      "title": "Context and selection",
+      "intro": "Context, Selection, Builder, Control, PointerEvent, Gesture and Target are descriptive names for objects the host supplies. You do not import or construct them. In examples `ctx` is a Context. Refresh after a document change. A snapshot holds live native references alongside captured counts and flags.",
+      "members": [
+        "Context.workspace",
+        "Context.canvas",
+        "Context.occurrence",
+        "Context.font",
+        "Context.glyph",
+        "Context.layer",
+        "Context.editable",
+        "Context.node_count",
+        "Context.selection",
+        "Context.view_transform",
+        "Context.redraw",
+        "Context.outlines",
+        "Context.nearest_node",
+        "Context.select_contours",
+        "Context.outline_path",
+        "Context.edit",
+        "Selection.viewport_bounds",
+        "Selection.move",
+        "Selection.scale",
+        "Selection.transform"
+      ]
+    },
+    {
+      "title": "Pointer events and gestures",
+      "intro": "A PointerEvent lasts one callback. A Gesture begins when movement crosses the threshold and ends at commit or cancellation. These objects expose different fields. Take scalar copies before scheduling work for later. For a point use `point.x` and `point.y` or unpack it. Qt points use `point.x()` and `point.y()`.",
+      "members": [
+        "PointerEvent.context",
+        "PointerEvent.viewport",
+        "PointerEvent.position",
+        "PointerEvent.raw_position",
+        "PointerEvent.modifiers",
+        "PointerEvent.hit",
+        "PointerEvent.hovered",
+        "PointerEvent.raw",
+        "Gesture.context",
+        "Gesture.start",
+        "Gesture.start_viewport",
+        "Gesture.position",
+        "Gesture.delta",
+        "Gesture.raw_position",
+        "Gesture.modifiers",
+        "Gesture.hit",
+        "Gesture.selection",
+        "Gesture.target_contours",
+        "Gesture.include"
+      ]
+    },
+    {
+      "title": "Managed edit targets",
+      "intro": "Targets are supplied by `gesture.selection`, `gesture.target_contours`, `gesture.include` and `ctx.edit`. A target is valid only for the open transaction. Declare targets in begin_drag, write in drag or end_drag, and do all work inside a with block for commands. Commands commit on successful exit. Failed validation or a callback exception cancels the managed edit.",
+      "members": [
+        "Target.points",
+        "Target.move",
+        "Target.scale",
+        "Target.transform",
+        "Target.set_points",
+        "Target.add_contour",
+        "Target.replace_nodes"
+      ]
+    },
+    {
+      "title": "Point and outline records",
+      "intro": "These records are immutable named tuples with attribute and tuple access. A snapshot can still hold a live native contour reference. Use `ext.Node` to create points for replace_nodes. Get the other records from the host. Constructing a record alone changes no document data.",
+      "members": [
+        "ext.Point",
+        "Point.x",
+        "Point.y",
+        "ext.Node",
+        "Node.x",
+        "Node.y",
+        "Node.kind",
+        "Node.smooth",
+        "Node.selected",
+        "ext.Outline",
+        "Outline.contour",
+        "Outline.closed",
+        "Outline.nodes",
+        "Outline.editable",
+        "ext.NodeHit",
+        "NodeHit.node",
+        "NodeHit.contour_index",
+        "NodeHit.node_index",
+        "NodeHit.component_index",
+        "NodeHit.component_name"
+      ]
+    },
+    {
+      "title": "Glyphs compatibility",
+      "intro": "Use `from fontlab import glyphscompat`. For ordinary installation select an intact Python bundle in Script > Install Plugin. Use this API when scripting the load or supplying custom options. It does not implement a general Cocoa runtime or execute native-only Glyphs binaries.",
+      "members": [
+        "glyphscompat.load_plugin",
+        "glyphscompat.status",
+        "PluginStatus.title",
+        "PluginStatus.backend",
+        "PluginStatus.reason"
+      ]
+    },
+    {
+      "title": "Existing native hooks",
+      "intro": "These interfaces are for maintaining earlier scripts or deliberately using low-level callbacks. Use `import fontlab as fl`. Here `window` means `fl.MainWindow()`, `workspace` means `fl.flWorkspace.instance()` and `canvas` is a live flCanvas. For new plugins the managed classes handle registration lifetime and editing. Do not register the same tool through both routes.",
+      "members": [
+        "fl.MainWindow",
+        "fl.PanelManager",
+        "fl.CreatePanel",
+        "window.customPanel",
+        "window.registerCustomPanel",
+        "window.showPanel",
+        "workspace.registerPythonTool",
+        "workspace.unregisterPythonTool",
+        "LegacyTool.activate",
+        "LegacyTool.deactivate",
+        "LegacyTool.mousePressed",
+        "LegacyTool.mouseMoved",
+        "LegacyTool.mouseReleased",
+        "LegacyTool.mouseDoubleClicked",
+        "LegacyTool.keyPressed",
+        "LegacyTool.keyReleased",
+        "LegacyTool.paint",
+        "canvas.appendPythonPainter",
+        "canvas.removePythonPainter"
+      ]
+    }
+  ],
+  "symbols": {
+    "ext.register": {
+      "kind": "function",
+      "description": "Publish one or more subclasses together. Pass classes, each constructible without arguments. In a normal whole-file run, calls accumulate until the script completes successfully. A duplicate identity in one run is an error. When a rerun registers a replacement set, omitted classes retire. A run with no registrations leaves the previous set alone. A console call without a file execution scope publishes immediately, so group all classes in one call.",
+      "signature": "ext.register(*classes)",
+      "returns": "`None`. Choose the menu item to show the panel or activate the tool. Omitting all classes, passing an instance or the base itself, or duplicating an ID raises an error.",
+      "parameters": [
+        {
+          "name": "classes",
+          "type": "Panel or Tool subclass",
+          "kind": "variadic",
+          "description": "One or more positional class objects. Registration order determines preparation order. Put a settings panel first when its controls must exist before a tool activates.",
+          "required": false
+        }
+      ]
+    },
+    "ext.unload": {
+      "kind": "function",
+      "description": "Retire the whole registration containing this exact class, including sibling panels and tools. During a callback teardown may be deferred. Unloading does not delete the file, remove the installed record or change the startup choice.",
+      "signature": "ext.unload(extension)",
+      "returns": "`True` if a registered class matched, otherwise `False`.",
+      "parameters": [
+        {
+          "name": "extension",
+          "type": "class",
+          "kind": "positional-or-keyword",
+          "description": "The actual registered class object, such as `Nudge`. A name, instance, token or stale class from before a reload does not identify it.",
+          "required": true
+        }
+      ]
+    },
+    "ext.install": {
+      "kind": "function",
+      "description": "Install and load a trusted plugin. A managed copy lives in the user data Extensions folder. Single-file Python installations copy just the file. The installer checks for an explicit register call, so prefer the spelling `ext.register(...)`. Bundle installs require a self-contained directory. Reinstall from the same source to update. A different source with the same ID is refused. Calls from inside active extension callbacks can be refused as busy.",
+      "signature": "ext.install(path, *, startup=True)",
+      "returns": "A string installation ID. Loading errors propagate. Installation is persistent even when startup is off. For a session-only trial choose Run Once in the UI.",
+      "parameters": [
+        {
+          "name": "path",
+          "type": "str or PathLike",
+          "kind": "positional-or-keyword",
+          "description": "Path to a .py or .vfpy extension, .glyphsTool or .glyphsPalette. A relative path uses the running extension file’s directory when available. Use a full path from the console.",
+          "required": true
+        },
+        {
+          "name": "startup",
+          "type": "bool",
+          "kind": "keyword-only",
+          "description": "True loads the installed copy automatically on future launches. False still loads it now and stores it for manual activation.",
+          "required": false,
+          "default": "True"
+        }
+      ]
+    },
+    "ext.context": {
+      "kind": "function",
+      "description": "Read a fresh workspace and glyph occurrence. Useful from an ordinary script or a delayed command. Inside input and paint callbacks prefer the supplied context because the active canvas may differ.",
+      "signature": "ext.context(canvas=None)",
+      "returns": "A Context, even when no document is open. It combines native object references and captured values.",
+      "parameters": [
+        {
+          "name": "canvas",
+          "type": "flCanvas or None",
+          "kind": "positional-or-keyword",
+          "description": "Specific live canvas to inspect. Omit or pass None for the workspace’s active canvas. With no canvas, the host may still report a workspace font or occurrence.",
+          "required": false,
+          "default": "None"
+        }
+      ]
+    },
+    "ext.Panel": {
+      "kind": "base class",
+      "description": "Build a dockable panel. Implement build(self, ui). Subclass this object and pass your class to `ext.register`. The host constructs it with no arguments. The entries under Panel describe the member names to use on your subclass."
+    },
+    "Panel.title": {
+      "kind": "option",
+      "description": "User-visible name. The empty default falls back to the class name. A supplied title must contain visible text. Appears in Window > Panels and on the panel shell.",
+      "type": "str",
+      "default": "\"\""
+    },
+    "Panel.id": {
+      "kind": "option",
+      "description": "Stable identity within the script and extension kind. None uses the class’s qualified name. Supply a nonempty string to preserve identity across class renames. Two classes of the same kind in one file must have different IDs. Changing the ID creates a new registration.",
+      "type": "str or None",
+      "default": "None"
+    },
+    "Panel.context": {
+      "kind": "property",
+      "description": "Read-only property. Each access calls `ext.context()` again. Prefer an event’s own context when handling that event.",
+      "type": "Context"
+    },
+    "Panel.selection": {
+      "kind": "property",
+      "description": "Read-only convenience property from a fresh context. Use for a single command. For drag updates use `gesture.selection`.",
+      "type": "Selection"
+    },
+    "Panel.save_state": {
+      "kind": "callback",
+      "description": "Optional. Called on the prior instance during same-identity reload before retirement. Return plain data independent of widgets, canvas objects and native handles. This is a reload hook, not a shutdown or preference-store hook.",
+      "signature": "Panel.save_state()",
+      "returns": "Any Python value passed to the replacement’s `restore_state`. Use matching versions or tolerate missing keys.",
+      "parameters": []
+    },
+    "Panel.restore_state": {
+      "kind": "callback",
+      "description": "Optional. Called on the new instance only if the previous instance implements `save_state`. Runs after controls are built and keyed values transferred, before the first update.",
+      "signature": "Panel.restore_state(state)",
+      "returns": "Ignored. Return `None`.",
+      "parameters": [
+        {
+          "name": "state",
+          "type": "object",
+          "kind": "positional-or-keyword",
+          "description": "The prior result, including None if explicitly or implicitly returned. Validate old values and supply defaults when migrating state.",
+          "required": true
+        }
+      ]
+    },
+    "Panel.dispose": {
+      "kind": "callback",
+      "description": "Optional. Release timers, external signal connections and references during retirement, unload, shutdown or cleanup of a partially prepared instance. Guard missing attributes. Hiding alone keeps the panel alive.",
+      "signature": "Panel.dispose()",
+      "returns": "Ignored. Return `None`.",
+      "parameters": []
+    },
+    "ext.Tool": {
+      "kind": "base class",
+      "description": "Add an editor tool. Implement only the input, drawing or lifecycle callbacks you need. Subclass this object and pass your class to `ext.register`. The host constructs it with no arguments. The entries under Tool describe the member names to use on your subclass."
+    },
+    "Tool.title": {
+      "kind": "option",
+      "description": "User-visible name. The empty default falls back to the class name. A supplied title must contain visible text. Appears in Tools > Tool and names the managed gesture in history.",
+      "type": "str",
+      "default": "\"\""
+    },
+    "Tool.id": {
+      "kind": "option",
+      "description": "Stable identity within the script and extension kind. None uses the class’s qualified name. Supply a nonempty string to preserve identity across class renames. Two classes of the same kind in one file must have different IDs. Changing the ID creates a new registration.",
+      "type": "str or None",
+      "default": "None"
+    },
+    "Tool.context": {
+      "kind": "property",
+      "description": "Read-only property. Each access calls `ext.context()` again. Prefer an event’s own context when handling that event.",
+      "type": "Context"
+    },
+    "Tool.selection": {
+      "kind": "property",
+      "description": "Read-only convenience property from a fresh context. Use for a single command. For drag updates use `gesture.selection`.",
+      "type": "Selection"
+    },
+    "Tool.save_state": {
+      "kind": "callback",
+      "description": "Optional. Called on the prior instance during same-identity reload before retirement. Return plain data independent of widgets, canvas objects and native handles. This is a reload hook, not a shutdown or preference-store hook.",
+      "signature": "Tool.save_state()",
+      "returns": "Any Python value passed to the replacement’s `restore_state`. Use matching versions or tolerate missing keys.",
+      "parameters": []
+    },
+    "Tool.restore_state": {
+      "kind": "callback",
+      "description": "Optional. Called on the new instance only if the previous instance implements `save_state`. Runs during preparation, before activation.",
+      "signature": "Tool.restore_state(state)",
+      "returns": "Ignored. Return `None`.",
+      "parameters": [
+        {
+          "name": "state",
+          "type": "object",
+          "kind": "positional-or-keyword",
+          "description": "The prior result, including None if explicitly or implicitly returned. Validate old values and supply defaults when migrating state.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.dispose": {
+      "kind": "callback",
+      "description": "Optional. Release timers, external signal connections and references during retirement, unload, shutdown or cleanup of a partially prepared instance. Guard missing attributes. Switching tools calls deactivate. Retirement may also call dispose.",
+      "signature": "Tool.dispose()",
+      "returns": "Ignored. Return `None`.",
+      "parameters": []
+    },
+    "Panel.icon": {
+      "kind": "option",
+      "description": "Optional panel and menu artwork. Use inline SVG text or a string or path-like object ending in `.svg`. Relative paths start beside the executing file. The SVG must be readable, valid and have a nonempty view box. Use inline artwork for single-file installation. A QIcon is also accepted. None removes a prior icon on reload.",
+      "type": "SVG source, QIcon or None",
+      "default": "None"
+    },
+    "Panel.minimum_size": {
+      "kind": "option",
+      "description": "Minimum width and height in logical pixels, in that order. The native shell also respects the body’s minimum size hint. Use a layout that can expand when docked.",
+      "type": "pair of positive integers",
+      "default": "(120, 60)"
+    },
+    "Panel.font_size": {
+      "kind": "option",
+      "description": "A positive integer pixel size applied to the panel content, including nested widgets. Zero, negative values, booleans and nonintegers are rejected. None inherits the application style. The native title uses the host style.",
+      "type": "int or None",
+      "default": "11"
+    },
+    "Panel.default_edge": {
+      "kind": "option",
+      "description": "Preferred dock edge. Supply one enum from PythonQt.QtCore.Qt. This is a placement hint. Existing workspace placement may be restored.",
+      "type": "QtCore.Qt.Edge",
+      "default": "QtCore.Qt.RightEdge",
+      "choices": [
+        "LeftEdge",
+        "RightEdge",
+        "TopEdge",
+        "BottomEdge"
+      ]
+    },
+    "Panel.build": {
+      "kind": "callback",
+      "description": "Required. Create controls and store references on self. The host supplies a root vertical layout with 6 px margins. On reload a new body is prepared while the shell survives. Build cannot assume a glyph is open.",
+      "signature": "Panel.build(ui)",
+      "returns": "`None` when using the builder, or an unparented QWidget to append to the body. A returned widget which already has a parent is not appended again. Other return types raise TypeError.",
+      "parameters": [
+        {
+          "name": "ui",
+          "type": "Builder",
+          "kind": "positional-or-keyword",
+          "description": "Root builder owned by this panel. Nest rows and columns as needed. Its controls are valid for this body only.",
+          "required": true
+        }
+      ]
+    },
+    "Panel.update": {
+      "kind": "callback",
+      "description": "Optional. Runs immediately after build and any reload restoration, before the replacement is published. Then runs for visible panels when shown and after coalesced selection, document, layer, node or history changes. Refresh existing widgets here. Avoid geometry edits and feedback loops.",
+      "signature": "Panel.update(ctx)",
+      "returns": "Ignored. Return `None`.",
+      "parameters": [
+        {
+          "name": "ctx",
+          "type": "Context",
+          "kind": "positional-or-keyword",
+          "description": "Snapshot for this callback. It can have no canvas, glyph or editable layer. Read fresh values on the next event.",
+          "required": true
+        }
+      ]
+    },
+    "Panel.show": {
+      "kind": "method",
+      "description": "Show a registered panel through the dock manager. Call from a command after registration. During build the new shell may be unavailable.",
+      "signature": "Panel.show()",
+      "returns": "`None`.",
+      "parameters": []
+    },
+    "Panel.hide": {
+      "kind": "method",
+      "description": "Hide the panel while retaining its controls, menu entry and instance. It refreshes again when shown.",
+      "signature": "Panel.hide()",
+      "returns": "`None`.",
+      "parameters": []
+    },
+    "ui.layout": {
+      "kind": "property",
+      "description": "Underlying Qt layout for this group. Use it for stretch, spacing and alignment. The panel owns the layout.",
+      "type": "QVBoxLayout or QHBoxLayout"
+    },
+    "ui.row": {
+      "kind": "method",
+      "description": "Insert a horizontal group at the current position. It participates in the same key namespace as its parent.",
+      "signature": "ui.row()",
+      "returns": "A nested Builder. Add children on the returned object.",
+      "parameters": []
+    },
+    "ui.column": {
+      "kind": "method",
+      "description": "Insert a vertical group at the current position. Useful for stacked controls inside a row.",
+      "signature": "ui.column()",
+      "returns": "A nested Builder.",
+      "parameters": []
+    },
+    "ui.widget": {
+      "kind": "method",
+      "description": "Add an existing PythonQt widget to this layout. A widget can have one parent. Menu and key transfer logic does not automatically track its state.",
+      "signature": "ui.widget(widget)",
+      "returns": "The same widget. Keep a reference if you need to update it.",
+      "parameters": [
+        {
+          "name": "widget",
+          "type": "QWidget",
+          "kind": "positional-or-keyword",
+          "description": "A PythonQt widget, typically constructed without a parent. Do not mix Qt bindings.",
+          "required": true
+        }
+      ]
+    },
+    "ui.label": {
+      "kind": "method",
+      "description": "Add a static or mutable label. Store it and call `setText` from update to display live information.",
+      "signature": "ui.label(text)",
+      "returns": "PythonQt.QtGui.QLabel.",
+      "parameters": [
+        {
+          "name": "text",
+          "type": "str",
+          "kind": "positional-or-keyword",
+          "description": "Initial caption. An empty string is useful for a status line.",
+          "required": true
+        }
+      ]
+    },
+    "ui.button": {
+      "kind": "method",
+      "description": "Create an action button. Keep the callable itself as the argument. Qt’s internal clicked flag is discarded.",
+      "signature": "ui.button(text, callback, *, requires_selection=False)",
+      "returns": "PythonQt.QtGui.QPushButton. Its `setEnabled` method is available for additional conditions.",
+      "parameters": [
+        {
+          "name": "text",
+          "type": "str",
+          "kind": "positional-or-keyword",
+          "description": "Visible action name, for example `Move right`.",
+          "required": true
+        },
+        {
+          "name": "callback",
+          "type": "callable()",
+          "kind": "positional-or-keyword",
+          "description": "Invoked on click with no arguments. A bound method declares only self. The return value is ignored.",
+          "required": true
+        },
+        {
+          "name": "requires_selection",
+          "type": "bool",
+          "kind": "keyword-only",
+          "description": "True lets the panel refresh disable this button unless the current selection is nonempty and editable. Your update method runs after this check. False leaves enablement to your code.",
+          "required": false,
+          "default": "False"
+        }
+      ]
+    },
+    "ui.number": {
+      "kind": "method",
+      "description": "Numeric input. The host sets precision, range, step and initial value in that order. Choose compatible limits and precision.",
+      "signature": "ui.number(title=\"\", value=0, *, minimum=-1000000, maximum=1000000, decimals=0, step=1, key=None, changed=None)",
+      "returns": "Control holding QDoubleSpinBox. `value` reads its `value` property as float.",
+      "parameters": [
+        {
+          "name": "title",
+          "type": "str",
+          "kind": "positional-or-keyword",
+          "description": "Caption beside the editor. An empty string omits the label and its extra row.",
+          "required": false,
+          "default": "''"
+        },
+        {
+          "name": "value",
+          "type": "number",
+          "kind": "positional-or-keyword",
+          "description": "Initial value, converted to float and subject to the widget’s range and precision.",
+          "required": false,
+          "default": "0"
+        },
+        {
+          "name": "minimum",
+          "type": "number",
+          "kind": "keyword-only",
+          "description": "Inclusive lower bound. Use 0 for nonnegative input.",
+          "required": false,
+          "default": "-1000000"
+        },
+        {
+          "name": "maximum",
+          "type": "number",
+          "kind": "keyword-only",
+          "description": "Inclusive upper bound. Keep it at least as large as minimum.",
+          "required": false,
+          "default": "1000000"
+        },
+        {
+          "name": "decimals",
+          "type": "int",
+          "kind": "keyword-only",
+          "description": "Number of digits after the decimal separator. Use 0 for whole-number display or 2 for hundredths.",
+          "required": false,
+          "default": "0"
+        },
+        {
+          "name": "step",
+          "type": "number",
+          "kind": "keyword-only",
+          "description": "Positive increment used by the spin arrows. It does not impose a grid on typed values.",
+          "required": false,
+          "default": "1"
+        },
+        {
+          "name": "key",
+          "type": "str or None",
+          "kind": "keyword-only",
+          "description": "Unique nonempty string within the whole panel, including nested groups. Also sets the Qt object name. Reusing the key with the same property and widget type transfers a compatible value on reload. If it cannot be restored exactly, the new default is kept. None opts out.",
+          "required": false,
+          "default": "None"
+        },
+        {
+          "name": "changed",
+          "type": "callable(float) or None",
+          "kind": "keyword-only",
+          "description": "One argument, the current float value, when Qt emits `valueChanged`. Setup and direct assignment to Control.value suppress this callback. Its return value is ignored.",
+          "required": false,
+          "default": "None"
+        }
+      ]
+    },
+    "ui.text": {
+      "kind": "method",
+      "description": "Single-line text input. Expect changes while the user is typing.",
+      "signature": "ui.text(title=\"\", value=\"\", *, key=None, changed=None)",
+      "returns": "Control holding QLineEdit. `value` reads its `text` property as str.",
+      "parameters": [
+        {
+          "name": "title",
+          "type": "str",
+          "kind": "positional-or-keyword",
+          "description": "Caption beside the editor. An empty string omits the label and its extra row.",
+          "required": false,
+          "default": "''"
+        },
+        {
+          "name": "value",
+          "type": "str",
+          "kind": "positional-or-keyword",
+          "description": "Initial text. Empty by default. Parse and validate user input before using it.",
+          "required": false,
+          "default": "''"
+        },
+        {
+          "name": "key",
+          "type": "str or None",
+          "kind": "keyword-only",
+          "description": "Unique nonempty string within the whole panel, including nested groups. Also sets the Qt object name. Reusing the key with the same property and widget type transfers a compatible value on reload. If it cannot be restored exactly, the new default is kept. None opts out.",
+          "required": false,
+          "default": "None"
+        },
+        {
+          "name": "changed",
+          "type": "callable(str) or None",
+          "kind": "keyword-only",
+          "description": "One argument, the current str value, when Qt emits `textChanged`. Setup and direct assignment to Control.value suppress this callback. Its return value is ignored.",
+          "required": false,
+          "default": "None"
+        }
+      ]
+    },
+    "ui.checkbox": {
+      "kind": "method",
+      "description": "Boolean switch with its own caption.",
+      "signature": "ui.checkbox(title, value=False, *, key=None, changed=None)",
+      "returns": "Control holding QCheckBox. `value` reads its `checked` property as bool.",
+      "parameters": [
+        {
+          "name": "title",
+          "type": "str",
+          "kind": "positional-or-keyword",
+          "description": "Text shown on the checkbox itself. Pass an empty string for no caption.",
+          "required": true
+        },
+        {
+          "name": "value",
+          "type": "bool",
+          "kind": "positional-or-keyword",
+          "description": "Initial checked state. Converted with bool(value).",
+          "required": false,
+          "default": "False"
+        },
+        {
+          "name": "key",
+          "type": "str or None",
+          "kind": "keyword-only",
+          "description": "Unique nonempty string within the whole panel, including nested groups. Also sets the Qt object name. Reusing the key with the same property and widget type transfers a compatible value on reload. If it cannot be restored exactly, the new default is kept. None opts out.",
+          "required": false,
+          "default": "None"
+        },
+        {
+          "name": "changed",
+          "type": "callable(bool) or None",
+          "kind": "keyword-only",
+          "description": "One argument, the current bool value, when Qt emits `toggled`. Setup and direct assignment to Control.value suppress this callback. Its return value is ignored.",
+          "required": false,
+          "default": "None"
+        }
+      ]
+    },
+    "ui.choice": {
+      "kind": "method",
+      "description": "Select a single item from a drop-down. The saved value is an index, so reordering items can change its meaning.",
+      "signature": "ui.choice(title, items, value=0, *, key=None, changed=None)",
+      "returns": "Control holding QComboBox. `value` reads its `currentIndex` property as int.",
+      "parameters": [
+        {
+          "name": "title",
+          "type": "str",
+          "kind": "positional-or-keyword",
+          "description": "Required caption. Use an empty string to omit it.",
+          "required": true
+        },
+        {
+          "name": "items",
+          "type": "iterable",
+          "kind": "positional-or-keyword",
+          "description": "Ordered items, each converted to a string. Keep your underlying data separately when you need more than a label.",
+          "required": true
+        },
+        {
+          "name": "value",
+          "type": "int",
+          "kind": "positional-or-keyword",
+          "description": "Initial zero-based index. Use a valid index. Check for −1 before indexing your data when there is no selection.",
+          "required": false,
+          "default": "0"
+        },
+        {
+          "name": "key",
+          "type": "str or None",
+          "kind": "keyword-only",
+          "description": "Unique nonempty string within the whole panel, including nested groups. Also sets the Qt object name. Reusing the key with the same property and widget type transfers a compatible value on reload. If it cannot be restored exactly, the new default is kept. None opts out.",
+          "required": false,
+          "default": "None"
+        },
+        {
+          "name": "changed",
+          "type": "callable(int) or None",
+          "kind": "keyword-only",
+          "description": "One argument, the current int value, when Qt emits `currentIndexChanged`. Setup and direct assignment to Control.value suppress this callback. Its return value is ignored.",
+          "required": false,
+          "default": "None"
+        }
+      ]
+    },
+    "ui.list": {
+      "kind": "method",
+      "description": "Select a single item from a visible list. The saved value is an index, so reordering items can change its meaning.",
+      "signature": "ui.list(title, items, value=0, *, key=None, changed=None)",
+      "returns": "Control holding QListWidget. `value` reads its `currentRow` property as int.",
+      "parameters": [
+        {
+          "name": "title",
+          "type": "str",
+          "kind": "positional-or-keyword",
+          "description": "Required caption. Use an empty string to omit it.",
+          "required": true
+        },
+        {
+          "name": "items",
+          "type": "iterable",
+          "kind": "positional-or-keyword",
+          "description": "Ordered items, each converted to a string. Keep your underlying data separately when you need more than a label.",
+          "required": true
+        },
+        {
+          "name": "value",
+          "type": "int",
+          "kind": "positional-or-keyword",
+          "description": "Initial zero-based index. Use a valid index. Check for −1 before indexing your data when there is no selection.",
+          "required": false,
+          "default": "0"
+        },
+        {
+          "name": "key",
+          "type": "str or None",
+          "kind": "keyword-only",
+          "description": "Unique nonempty string within the whole panel, including nested groups. Also sets the Qt object name. Reusing the key with the same property and widget type transfers a compatible value on reload. If it cannot be restored exactly, the new default is kept. None opts out.",
+          "required": false,
+          "default": "None"
+        },
+        {
+          "name": "changed",
+          "type": "callable(int) or None",
+          "kind": "keyword-only",
+          "description": "One argument, the current int value, when Qt emits `currentRowChanged`. Setup and direct assignment to Control.value suppress this callback. Its return value is ignored.",
+          "required": false,
+          "default": "None"
+        }
+      ]
+    },
+    "ui.slider": {
+      "kind": "method",
+      "description": "Horizontal integer slider. Scale the value in your code for fractional parameters. The callback can fire repeatedly during dragging.",
+      "signature": "ui.slider(title=\"\", value=0, *, minimum=0, maximum=100, key=None, changed=None)",
+      "returns": "Control holding QSlider. `value` reads its `value` property as int.",
+      "parameters": [
+        {
+          "name": "title",
+          "type": "str",
+          "kind": "positional-or-keyword",
+          "description": "Caption beside the editor. An empty string omits the label and its extra row.",
+          "required": false,
+          "default": "''"
+        },
+        {
+          "name": "value",
+          "type": "int",
+          "kind": "positional-or-keyword",
+          "description": "Initial position inside the range.",
+          "required": false,
+          "default": "0"
+        },
+        {
+          "name": "minimum",
+          "type": "int",
+          "kind": "keyword-only",
+          "description": "Inclusive lower bound.",
+          "required": false,
+          "default": "0"
+        },
+        {
+          "name": "maximum",
+          "type": "int",
+          "kind": "keyword-only",
+          "description": "Inclusive upper bound. Keep it at least as large as minimum.",
+          "required": false,
+          "default": "100"
+        },
+        {
+          "name": "key",
+          "type": "str or None",
+          "kind": "keyword-only",
+          "description": "Unique nonempty string within the whole panel, including nested groups. Also sets the Qt object name. Reusing the key with the same property and widget type transfers a compatible value on reload. If it cannot be restored exactly, the new default is kept. None opts out.",
+          "required": false,
+          "default": "None"
+        },
+        {
+          "name": "changed",
+          "type": "callable(int) or None",
+          "kind": "keyword-only",
+          "description": "One argument, the current int value, when Qt emits `valueChanged`. Setup and direct assignment to Control.value suppress this callback. Its return value is ignored.",
+          "required": false,
+          "default": "None"
+        }
+      ]
+    },
+    "Control.value": {
+      "kind": "read-write property",
+      "description": "Read and write the wrapped Qt property. A write temporarily blocks the widget's signals and restores the previous blocking state, even on failure. Call your refresh function explicitly after a programmatic write.",
+      "type": "float, str, bool or int"
+    },
+    "Control.widget": {
+      "kind": "property",
+      "description": "Underlying PythonQt widget. Use for enablement, sizing, tooltips or specialist settings. Direct widget setters can emit signals. Keep the widget only for the lifetime of the panel body.",
+      "type": "QWidget"
+    },
+    "Tool.mode": {
+      "kind": "option",
+      "description": "Controls managed drag behavior. Preview draws a temporary outline and applies it once at release. Live writes each frame and restores captured geometry on cancellation. Inspect creates no edit handle and works over read-only geometry. It can still change UI selection on an editable layer. An unknown value fails setup.",
+      "type": "str",
+      "default": "\"preview\"",
+      "choices": [
+        "preview",
+        "live",
+        "inspect"
+      ]
+    },
+    "Tool.capabilities": {
+      "kind": "option",
+      "description": "Choose individual editor behaviors. Use a set of names, such as `{'pan', 'zoom'}`. The host converts this to a frozen set. A bare string is iterated character by character. Unknown names fail setup. Declaring a capability does not subscribe you to all Contour tool actions.",
+      "type": "iterable of str",
+      "default": "()",
+      "choices": [
+        "select_nodes",
+        "marquee",
+        "snap",
+        "pan",
+        "zoom",
+        "auto_scroll"
+      ]
+    },
+    "capability.select_nodes": {
+      "kind": "capability",
+      "description": "Enable node highlighting, editor click selection and glyph activation actions. A short managed click without a click handler, or a handler returning False, can select the node at release. Shift keeps the earlier selection and toggles the hit. Enable this for ordinary point selection while your tool stays active.",
+      "type": "str"
+    },
+    "capability.marquee": {
+      "kind": "capability",
+      "description": "Let the native editor start a selection rectangle on empty space. On a drag-only tool with no hit and no click handler the default decision passes that press through. Override accept to claim a custom handle or an area inside the selection. A click handler changes this default.",
+      "type": "str"
+    },
+    "capability.snap": {
+      "kind": "capability",
+      "description": "Ask FontLab’s snap provider for an offset using its current snap settings. The adjusted location is event.position. The unadjusted location is raw_position. Both are in glyph units. Hit testing still uses the original pointer.",
+      "type": "str"
+    },
+    "capability.pan": {
+      "kind": "capability",
+      "description": "Enable native hand dragging and hand wheel navigation. Return control for events you do not own. A raw callback that consumes all events can prevent navigation.",
+      "type": "str"
+    },
+    "capability.zoom": {
+      "kind": "capability",
+      "description": "Enable native frame zoom and Alt-modified wheel zoom. Use the current view_transform after any view change.",
+      "type": "str"
+    },
+    "capability.auto_scroll": {
+      "kind": "capability",
+      "description": "Enable scrolling near viewport edges. During an established drag the host can ensure the pointer location stays visible. Compute geometry in glyph units so it remains stable when scrolling.",
+      "type": "str"
+    },
+    "Tool.tooltip": {
+      "kind": "option",
+      "description": "Nonempty text is applied to the tool action’s tooltip and status tip. Include the action and key modifiers. Keep idle hints off the canvas.",
+      "type": "str",
+      "default": "\"\""
+    },
+    "Tool.icon": {
+      "kind": "option",
+      "description": "Use inline SVG text or a string or path-like object ending in `.svg`. Relative paths start beside the executing file. The SVG must be readable, valid and have a nonempty view box. Use inline artwork for single-file installation. SVG supplies the toolbar and menu icon. In compact mode all SVG Python tools share one cycling button and arrow menu. In full mode each has its own button. A PythonQt QIcon is menu-only. None is menu-only without artwork.",
+      "type": "SVG source, QIcon or None",
+      "default": "None"
+    },
+    "Tool.cursor": {
+      "kind": "option",
+      "description": "Use inline SVG text or a string or path-like object ending in `.svg`. Relative paths start beside the executing file. The SVG must be readable, valid and have a nonempty view box. Use inline artwork for single-file installation. A QCursor can also be supplied directly. The default uses the host crosshair. Cursor artwork alone does not add a toolbar entry.",
+      "type": "SVG source, QCursor or None",
+      "default": "None"
+    },
+    "Tool.cursor_size": {
+      "kind": "option",
+      "description": "Side of the SVG cursor square, inclusive range 1–128 logical pixels. The drawing keeps its aspect ratio and is rendered for the device pixel ratio. Ignored for a QCursor or the host cursor.",
+      "type": "int",
+      "default": "24"
+    },
+    "Tool.cursor_hotspot": {
+      "kind": "option",
+      "description": "The active point of an SVG cursor, measured from its top left in logical pixels. Each coordinate must be at least zero and less than cursor_size. None uses (size // 2, size // 2). An asymmetric pointer normally needs its tip here. Ignored for QCursor.",
+      "type": "pair of int or None",
+      "default": "None"
+    },
+    "Tool.activate": {
+      "kind": "callback",
+      "description": "The tool has become current. Initialize temporary state and request a redraw if needed. Activation can happen without an editable glyph. It can happen repeatedly for the same instance.",
+      "signature": "Tool.activate()",
+      "returns": "Ignored. Return `None`.",
+      "parameters": []
+    },
+    "Tool.deactivate": {
+      "kind": "callback",
+      "description": "The tool is being replaced or switched off. The host closes its popup and interrupts a pending press or gesture first. Clear overlays here. Reserve permanent cleanup for dispose.",
+      "signature": "Tool.deactivate()",
+      "returns": "Ignored. Return `None`.",
+      "parameters": []
+    },
+    "Tool.accept": {
+      "kind": "callback",
+      "description": "Decide whether to own a left press before a drag or click. Only reached with a click or drag handler. A drag-only editing tool also requires an editable context. Right clicks and double clicks take other paths.",
+      "signature": "Tool.accept(event)",
+      "returns": "`True` claims it. `False` passes through. `None` uses the default. By default a marquee-capable drag-only tool passes empty space to the editor. Other eligible presses are claimed.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "PointerEvent",
+          "kind": "positional-or-keyword",
+          "description": "Current pointer data. Use `position` for glyph operations and `viewport` for pixel distances. Never keep `raw`.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.click": {
+      "kind": "callback",
+      "description": "Called with the left release event if the tool claimed the press but no managed drag began. For a click-only tool it can follow substantial pointer motion. Recheck editability.",
+      "signature": "Tool.click(event)",
+      "returns": "Return exactly `False` to request the built-in node-click fallback when select_nodes is enabled. Any other return, including `None`, handles the click. A managed release is consumed either way.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "PointerEvent",
+          "kind": "positional-or-keyword",
+          "description": "Current pointer data. Use `position` for glyph operations and `viewport` for pixel distances. Never keep `raw`.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.double_click": {
+      "kind": "callback",
+      "description": "Handle a Qt double-click. It is dispatched separately from the managed click path and can follow a preceding click.",
+      "signature": "Tool.double_click(event)",
+      "returns": "A truthy result consumes the event. A false result or None passes it on.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "PointerEvent",
+          "kind": "positional-or-keyword",
+          "description": "Current pointer data. Use `position` for glyph operations and `viewport` for pixel distances. Never keep `raw`.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.hover": {
+      "kind": "callback",
+      "description": "Called on a pointer move with no managed press pending. Store a coordinate or a hit, then request redraw for a custom preview.",
+      "signature": "Tool.hover(event)",
+      "returns": "Truthy consumes the move. False or None lets native handlers run.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "PointerEvent",
+          "kind": "positional-or-keyword",
+          "description": "Current pointer data. Use `position` for glyph operations and `viewport` for pixel distances. Never keep `raw`.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.pointer_left": {
+      "kind": "callback",
+      "description": "The pointer left the viewport without a pending press. Clear transient hover state. Keep a pinned inspection point if appropriate.",
+      "signature": "Tool.pointer_left()",
+      "returns": "Ignored. Return `None`.",
+      "parameters": []
+    },
+    "Tool.cancel_press": {
+      "kind": "callback",
+      "description": "An owned press was interrupted before the drag began. No gesture exists. Clear any temporary hit or press state. This is separate from cancelling an established drag.",
+      "signature": "Tool.cancel_press()",
+      "returns": "Ignored. Return `None`.",
+      "parameters": []
+    },
+    "Tool.begin_drag": {
+      "kind": "callback",
+      "description": "Called once at the movement threshold. The gesture is still at the original press, with zero delta. Cache options and declare contour and layer targets here. Writes must wait for drag.",
+      "signature": "Tool.begin_drag(gesture)",
+      "returns": "Return exactly `False` to abort before the first frame. The host cancels and calls cancel_drag. Return None or True to continue.",
+      "parameters": [
+        {
+          "name": "gesture",
+          "type": "Gesture",
+          "kind": "positional-or-keyword",
+          "description": "The same gesture object for this drag. Positions and modifiers advance each frame. Its edit handle expires at commit or cancellation.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.drag": {
+      "kind": "callback",
+      "description": "Compute a complete frame from the original geometry. Called once per accepted move and again for the release location. On the final call, end_drag runs next. A frame starts with the original proposed points and no pending contour additions.",
+      "signature": "Tool.drag(gesture)",
+      "returns": "Ignored. Raise an exception on an unexpected error to trigger managed cancellation.",
+      "parameters": [
+        {
+          "name": "gesture",
+          "type": "Gesture",
+          "kind": "positional-or-keyword",
+          "description": "The same gesture object for this drag. Positions and modifiers advance each frame. Its edit handle expires at commit or cancellation.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.end_drag": {
+      "kind": "callback",
+      "description": "Called after the final drag and before commit. Final adjustments can still be submitted. Release script-owned temporary references. This callback is not confirmation that the commit succeeded.",
+      "signature": "Tool.end_drag(gesture)",
+      "returns": "Ignored. Returning False here does not cancel the transaction.",
+      "parameters": [
+        {
+          "name": "gesture",
+          "type": "Gesture",
+          "kind": "positional-or-keyword",
+          "description": "The same gesture object for this drag. Positions and modifiers advance each frame. Its edit handle expires at commit or cancellation.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.cancel_drag": {
+      "kind": "callback",
+      "description": "The transaction has already been cancelled. Clear overlays and cached targets. Do not write to the expired targets. Can follow Escape, rejection in begin_drag, a callback failure, focus or document loss, switching tools or a reload.",
+      "signature": "Tool.cancel_drag(gesture)",
+      "returns": "Ignored. Return `None`.",
+      "parameters": [
+        {
+          "name": "gesture",
+          "type": "Gesture",
+          "kind": "positional-or-keyword",
+          "description": "The same gesture object for this drag. Positions and modifiers advance each frame. Its edit handle expires at commit or cancellation.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.paint": {
+      "kind": "callback",
+      "description": "Paint an overlay for the supplied canvas. Check `ctx.canvas.isActiveCanvas()` if you want to draw only on the active canvas. The managed preview is painted first. FontLab saves and restores painter state. Do not mutate the document or request continuous repaint from this method.",
+      "signature": "Tool.paint(painter, ctx)",
+      "returns": "Ignored. Return `None`.",
+      "parameters": [
+        {
+          "name": "painter",
+          "type": "QPainter",
+          "kind": "positional-or-keyword",
+          "description": "Borrowed painter in logical viewport pixels. Set your own pen and brush. Do not call `end()` or store this painter.",
+          "required": true
+        },
+        {
+          "name": "ctx",
+          "type": "Context",
+          "kind": "positional-or-keyword",
+          "description": "Snapshot for this callback. It can have no canvas, glyph or editable layer. Read fresh values on the next event.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.context_menu": {
+      "kind": "callback",
+      "description": "Build a popup for a right-button press. A raw mouse_pressed result takes priority. Menu actions may fire later. Retrieve a fresh context inside the action.",
+      "signature": "Tool.context_menu(event)",
+      "returns": "A sequence of `(label, callback)` or `(label, callback, enabled)` items. Insert None as a separator. An empty sequence or None passes the event through.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "PointerEvent",
+          "kind": "positional-or-keyword",
+          "description": "Current pointer data. Use `position` for glyph operations and `viewport` for pixel distances. Never keep `raw`.",
+          "required": true
+        }
+      ]
+    },
+    "MenuItem.label": {
+      "kind": "tuple item",
+      "description": "Visible action text. An ampersand can mark a Qt mnemonic.",
+      "type": "str"
+    },
+    "MenuItem.callback": {
+      "kind": "tuple item",
+      "description": "Function invoked on trigger with zero arguments. The return is ignored. Do not capture a borrowed pointer event.",
+      "type": "callable()"
+    },
+    "MenuItem.enabled": {
+      "kind": "tuple item",
+      "description": "Optional third tuple value. False displays the action disabled.",
+      "type": "bool",
+      "default": "True"
+    },
+    "Tool.mouse_pressed": {
+      "kind": "callback",
+      "description": "Raw hook for a press, before right-click menu and accept. Read the underlying Qt event through event.raw. If you own a raw sequence, manage its state and cleanup consistently for all phases.",
+      "signature": "Tool.mouse_pressed(event)",
+      "returns": "Before a managed gesture, True consumes, False immediately passes through, and None continues normal dispatch. A non-None release also clears the pending press. Once dragging, the return cannot take ownership away from that gesture.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "PointerEvent",
+          "kind": "positional-or-keyword",
+          "description": "Current pointer data. Use `position` for glyph operations and `viewport` for pixel distances. Never keep `raw`.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.mouse_moved": {
+      "kind": "callback",
+      "description": "Raw hook for a move, before hover or drag. Read the underlying Qt event through event.raw. If you own a raw sequence, manage its state and cleanup consistently for all phases.",
+      "signature": "Tool.mouse_moved(event)",
+      "returns": "Before a managed gesture, True consumes, False immediately passes through, and None continues normal dispatch. A non-None release also clears the pending press. Once dragging, the return cannot take ownership away from that gesture.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "PointerEvent",
+          "kind": "positional-or-keyword",
+          "description": "Current pointer data. Use `position` for glyph operations and `viewport` for pixel distances. Never keep `raw`.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.mouse_released": {
+      "kind": "callback",
+      "description": "Raw hook for a release, before click or the last drag frame. Read the underlying Qt event through event.raw. If you own a raw sequence, manage its state and cleanup consistently for all phases.",
+      "signature": "Tool.mouse_released(event)",
+      "returns": "Before a managed gesture, True consumes, False immediately passes through, and None continues normal dispatch. A non-None release also clears the pending press. Once dragging, the return cannot take ownership away from that gesture.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "PointerEvent",
+          "kind": "positional-or-keyword",
+          "description": "Current pointer data. Use `position` for glyph operations and `viewport` for pixel distances. Never keep `raw`.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.key_pressed": {
+      "kind": "callback",
+      "description": "Qt key press on a canvas. Escape on key press first interrupts a pending managed press or drag. Otherwise the callback can clear a retained measurement or process a tool-local key.",
+      "signature": "Tool.key_pressed(raw, ctx)",
+      "returns": "True consumes. False or None allows the editor and its shortcuts to continue. Only consume keys you actually handle.",
+      "parameters": [
+        {
+          "name": "raw",
+          "type": "QKeyEvent",
+          "kind": "positional-or-keyword",
+          "description": "Borrowed key event. Inspect `key()`, `text()` and `modifiers()` synchronously. Do not retain it.",
+          "required": true
+        },
+        {
+          "name": "ctx",
+          "type": "Context",
+          "kind": "positional-or-keyword",
+          "description": "Snapshot for this callback. It can have no canvas, glyph or editable layer. Read fresh values on the next event.",
+          "required": true
+        }
+      ]
+    },
+    "Tool.key_released": {
+      "kind": "callback",
+      "description": "Qt key release on a canvas. Escape on key press first interrupts a pending managed press or drag. Otherwise the callback can clear a retained measurement or process a tool-local key.",
+      "signature": "Tool.key_released(raw, ctx)",
+      "returns": "True consumes. False or None allows the editor and its shortcuts to continue. Only consume keys you actually handle.",
+      "parameters": [
+        {
+          "name": "raw",
+          "type": "QKeyEvent",
+          "kind": "positional-or-keyword",
+          "description": "Borrowed key event. Inspect `key()`, `text()` and `modifiers()` synchronously. Do not retain it.",
+          "required": true
+        },
+        {
+          "name": "ctx",
+          "type": "Context",
+          "kind": "positional-or-keyword",
+          "description": "Snapshot for this callback. It can have no canvas, glyph or editable layer. Read fresh values on the next event.",
+          "required": true
+        }
+      ]
+    },
+    "Context.workspace": {
+      "kind": "property",
+      "description": "The application workspace singleton. May have no open package.",
+      "type": "flWorkspace"
+    },
+    "Context.canvas": {
+      "kind": "property",
+      "description": "Canvas that supplied the event or paint call, or the active canvas for ext.context(). Check before accessing viewPort, a transform or viewport data.",
+      "type": "flCanvas or None"
+    },
+    "Context.occurrence": {
+      "kind": "property",
+      "description": "Specific glyph occurrence in the editing canvas. Different occurrences in text can show different layers, positions or transformations.",
+      "type": "flGlyphInfo or None"
+    },
+    "Context.font": {
+      "kind": "property",
+      "description": "Package for the occurrence, otherwise the current package if available. The managed edit boundary is one package.",
+      "type": "flPackage or None"
+    },
+    "Context.glyph": {
+      "kind": "property",
+      "description": "Glyph referenced by the occurrence. Check it before looking up another layer.",
+      "type": "flGlyph or None"
+    },
+    "Context.layer": {
+      "kind": "property",
+      "description": "Current editing layer as determined by the occurrence. This can differ from glyph.activeLayer.",
+      "type": "flLayer or None"
+    },
+    "Context.editable": {
+      "kind": "property",
+      "description": "Captured availability of an editable layer after layer and outline locks and auto-layer checks. Individual shapes and native transaction validation impose additional checks.",
+      "type": "bool"
+    },
+    "Context.node_count": {
+      "kind": "property",
+      "description": "Count of selected canvas nodes when the context was created, or zero without a canvas. It can differ from the length of a target that includes related handles.",
+      "type": "int"
+    },
+    "Context.selection": {
+      "kind": "property",
+      "description": "A convenience command object. Its truth value requires both an editable context and a nonzero captured selection count.",
+      "type": "Selection"
+    },
+    "Context.view_transform": {
+      "kind": "property",
+      "description": "Computed on access. Maps a glyph QPointF or QPainterPath to logical viewport coordinates, including placement in text. Requires a valid canvas and active glyph. Recompute for each draw after a pan or zoom.",
+      "type": "QTransform"
+    },
+    "Context.redraw": {
+      "kind": "method",
+      "description": "Request updates of the canvas view rectangle and viewport after changing transient state. Has no effect without a canvas. Does not publish changes or add an Undo step.",
+      "signature": "Context.redraw()",
+      "returns": "`None`.",
+      "parameters": []
+    },
+    "Context.outlines": {
+      "kind": "method",
+      "description": "Read simple local contours, in shape and contour order, for the current editing layer. Applies shape and layer transforms to the node values. Skips empty contours, component references and composite shapes. Locked contours may be inspected.",
+      "signature": "Context.outlines()",
+      "returns": "Tuple of Outline snapshots, empty with no canvas, layer or simple contours.",
+      "parameters": []
+    },
+    "Context.nearest_node": {
+      "kind": "method",
+      "description": "Find the nearest node by Euclidean distance in logical pixels. On-curve points and handles participate. An exact tie prefers the first local match, then component order. The hit test examines points, not segment distance or fill.",
+      "signature": "Context.nearest_node(viewport, radius=12, *, components=False, editable_only=False)",
+      "returns": "NodeHit or None when no eligible point is in range, the viewport transform is unusable, or the canvas or layer is absent.",
+      "parameters": [
+        {
+          "name": "viewport",
+          "type": "pair of numbers",
+          "kind": "positional-or-keyword",
+          "description": "Logical pixel X and Y in the viewport. Pass event.viewport. A glyph position must first be mapped to pixels.",
+          "required": true
+        },
+        {
+          "name": "radius",
+          "type": "number",
+          "kind": "positional-or-keyword",
+          "description": "Inclusive nonnegative finite radius in logical pixels. Zero matches an exact position. A negative or nonfinite radius is rejected.",
+          "required": false,
+          "default": "12"
+        },
+        {
+          "name": "components",
+          "type": "bool",
+          "kind": "keyword-only",
+          "description": "Include nodes of placed components for inspection, including nested placement up to the host depth limit of 16. Coordinates include transforms. The original component remains intact.",
+          "required": false,
+          "default": "False"
+        },
+        {
+          "name": "editable_only",
+          "type": "bool",
+          "kind": "keyword-only",
+          "description": "Require an editable context. Exclude locked and singular local shapes and all components, even when components=True.",
+          "required": false,
+          "default": "False"
+        }
+      ]
+    },
+    "Context.select_contours": {
+      "kind": "method",
+      "description": "Set native node selection for whole local contours. The host validates membership in the active editable layer before changing selection. It uses selection history and does not edit geometry.",
+      "signature": "Context.select_contours(outlines, *, toggle=False)",
+      "returns": "True when applied. False without edit access, for an inactive canvas or when toggling an empty list. A locked or stale contour can raise ValueError or RuntimeError.",
+      "parameters": [
+        {
+          "name": "outlines",
+          "type": "iterable of Outline",
+          "kind": "positional-or-keyword",
+          "description": "Local editable snapshots from the current layer. An empty iterable clears node selection in replacement mode. Refresh after topology changes.",
+          "required": true
+        },
+        {
+          "name": "toggle",
+          "type": "bool",
+          "kind": "keyword-only",
+          "description": "False replaces the previous node selection. True inverts each requested whole contour, clearing a fully selected one and selecting all nodes on a partial or empty one. Other contours remain unchanged.",
+          "required": false,
+          "default": "False"
+        }
+      ]
+    },
+    "Context.outline_path": {
+      "kind": "method",
+      "description": "Combine the current native paths of the supplied local contours. The returned shape is in glyph units. For an overlay use `ctx.view_transform.map(path)`.",
+      "signature": "Context.outline_path(outlines)",
+      "returns": "QPainterPath. An invalid canvas, changed layer or unrelated contour is rejected.",
+      "parameters": [
+        {
+          "name": "outlines",
+          "type": "iterable of Outline",
+          "kind": "positional-or-keyword",
+          "description": "Local snapshots belonging to this editing layer. A locked contour may be drawn. An empty iterable produces an empty path.",
+          "required": true
+        }
+      ]
+    },
+    "Context.edit": {
+      "kind": "method",
+      "description": "Open a staged command on explicit whole contours. Use a with block on an editable layer. Normal exit validates and commits changes as one geometry Undo step. Exceptions discard the proposal. Direct writes outside the targets are not captured.",
+      "signature": "Context.edit(title, contours)",
+      "returns": "Context manager yielding a tuple of Target objects in input order. The targets expire at block exit.",
+      "parameters": [
+        {
+          "name": "title",
+          "type": "str",
+          "kind": "positional-or-keyword",
+          "description": "Short human-readable Undo label such as `Raise handles`.",
+          "required": true
+        },
+        {
+          "name": "contours",
+          "type": "iterable of Outline",
+          "kind": "positional-or-keyword",
+          "description": "One or more distinct editable snapshots from this active layer. Node values, selected and smooth flags and closure must still match. Components, stale paths and overlaps are rejected.",
+          "required": true
+        }
+      ]
+    },
+    "Selection.viewport_bounds": {
+      "kind": "property",
+      "description": "Bounding rectangle of selected nodes belonging to the active editing layer in logical viewport pixels. None when unavailable. A single point can yield a zero-size rectangle.",
+      "type": "QRectF or None"
+    },
+    "Selection.move": {
+      "kind": "method",
+      "description": "Translate the current selection and related handles. This starts its own managed command. Use it from a button, click or menu command.",
+      "signature": "Selection.move(dx, dy)",
+      "returns": "False when the selection command is unavailable. True after a successful command, including an identity edit that adds no geometry history.",
+      "parameters": [
+        {
+          "name": "dx",
+          "type": "number",
+          "kind": "positional-or-keyword",
+          "description": "Signed horizontal displacement in glyph units. Positive moves right.",
+          "required": true
+        },
+        {
+          "name": "dy",
+          "type": "number",
+          "kind": "positional-or-keyword",
+          "description": "Signed vertical displacement in glyph units. Positive moves up.",
+          "required": true
+        }
+      ]
+    },
+    "Selection.scale": {
+      "kind": "method",
+      "description": "Scale selected points about the given pivot. This starts its own managed command. Use it from a button, click or menu command.",
+      "signature": "Selection.scale(x, y=None, origin=(0, 0))",
+      "returns": "False when the selection command is unavailable. True after a successful command, including an identity edit that adds no geometry history.",
+      "parameters": [
+        {
+          "name": "x",
+          "type": "number",
+          "kind": "positional-or-keyword",
+          "description": "Horizontal multiplier. Use 1 for unchanged, 1.1 for ten percent wider, or a negative value to reflect.",
+          "required": true
+        },
+        {
+          "name": "y",
+          "type": "number or None",
+          "kind": "positional-or-keyword",
+          "description": "Vertical multiplier. Omit for uniform scaling. Specify 1 for horizontal-only scaling.",
+          "required": false,
+          "default": "None"
+        },
+        {
+          "name": "origin",
+          "type": "pair of numbers",
+          "kind": "positional-or-keyword",
+          "description": "Fixed pivot in glyph coordinates. The default is the glyph origin. A gesture’s start point is a useful interactive pivot.",
+          "required": false,
+          "default": "(0, 0)"
+        }
+      ]
+    },
+    "Selection.transform": {
+      "kind": "method",
+      "description": "Apply one transform to the current selection. This starts its own managed command. Use it from a button, click or menu command.",
+      "signature": "Selection.transform(matrix)",
+      "returns": "False when the selection command is unavailable. True after a successful command, including an identity edit that adds no geometry history.",
+      "parameters": [
+        {
+          "name": "matrix",
+          "type": "PythonQt.QtGui.QTransform",
+          "kind": "positional-or-keyword",
+          "description": "Transform in glyph coordinates. For the six-value form use m11, m12, m21, m22, dx, dy. Translation is in glyph units. Keep all mapped coordinates finite.",
+          "required": true
+        }
+      ]
+    },
+    "PointerEvent.context": {
+      "kind": "property",
+      "description": "Workspace and occurrence sampled for the current pointer event.",
+      "type": "Context"
+    },
+    "PointerEvent.viewport": {
+      "kind": "property",
+      "description": "X and Y in logical viewport pixels from the top left. Use this for nearest_node, hit radii and label placement.",
+      "type": "Point"
+    },
+    "PointerEvent.position": {
+      "kind": "property",
+      "description": "Pointer in glyph units after optional snap. Positive Y normally points up. With snap disabled this matches raw_position.",
+      "type": "Point"
+    },
+    "PointerEvent.raw_position": {
+      "kind": "property",
+      "description": "Unsnapped position in glyph units. Useful for comparing a freehand position to a snap candidate.",
+      "type": "Point"
+    },
+    "PointerEvent.modifiers": {
+      "kind": "property",
+      "description": "Bit mask from this event. Check a flag with `bool(int(event.modifiers) & int(QtCore.Qt.ShiftModifier))` so combinations also work.",
+      "type": "Qt keyboard modifier flags"
+    },
+    "PointerEvent.hit": {
+      "kind": "property",
+      "description": "Native node hit. Test its truth value first. With select_nodes the press uses a precise nearby editable-node test. Other events can use the current editor hit. For configurable proximity use Context.nearest_node.",
+      "type": "flNodeInfo or empty handle"
+    },
+    "PointerEvent.hovered": {
+      "kind": "property",
+      "description": "Editor hover state for this canvas. It can lag a press. It can identify an item other than a node. Check before use.",
+      "type": "native hovered item or empty handle"
+    },
+    "PointerEvent.raw": {
+      "kind": "property",
+      "description": "Borrowed Qt input. Read button(), buttons(), pos() and globalPos() during the callback only. FontLab clears event.raw afterwards and invalidates the wrapper.",
+      "type": "QMouseEvent"
+    },
+    "Gesture.context": {
+      "kind": "property",
+      "description": "Snapshot from the original press. Do not expect its node_count or flags to update during drag.",
+      "type": "Context"
+    },
+    "Gesture.start": {
+      "kind": "property",
+      "description": "Original press location in glyph units, with any requested snap. It stays fixed even during scrolling.",
+      "type": "Point"
+    },
+    "Gesture.start_viewport": {
+      "kind": "property",
+      "description": "Original press in logical pixels. For a current viewport point map gesture.position through the current transform.",
+      "type": "Point"
+    },
+    "Gesture.position": {
+      "kind": "property",
+      "description": "Current glyph position, with optional snap. At begin_drag it equals start. Updated before every drag call.",
+      "type": "Point"
+    },
+    "Gesture.delta": {
+      "kind": "property",
+      "description": "Total displacement in glyph units, position minus start. Initially (0, 0). Never accumulate these deltas.",
+      "type": "Point"
+    },
+    "Gesture.raw_position": {
+      "kind": "property",
+      "description": "Current unsnapped glyph position. Initially the unsnapped press point.",
+      "type": "Point"
+    },
+    "Gesture.modifiers": {
+      "kind": "property",
+      "description": "Current frame’s modifier mask, including release. Read it on each frame to support mid-drag changes.",
+      "type": "Qt keyboard modifier flags"
+    },
+    "Gesture.hit": {
+      "kind": "property",
+      "description": "Node hit recorded on press. It is not re-hit-tested on each frame. Check before using its node or contour.",
+      "type": "flNodeInfo or empty handle"
+    },
+    "Gesture.selection": {
+      "kind": "property",
+      "description": "Initial target of selected points and related handles. It can hold zero points. None in inspect mode and after target_contours. Check gesture.context.node_count if the algorithm requires a nonempty selection.",
+      "type": "Target or None"
+    },
+    "Gesture.target_contours": {
+      "kind": "method",
+      "description": "In begin_drag, replace the default selection target with explicit whole contours before calling include. Does not select those points in the UI. Afterward gesture.selection is None. Call once. Unavailable in inspect mode.",
+      "signature": "Gesture.target_contours(contours)",
+      "returns": "Tuple of Target objects in the same order as the snapshots. Save the targets on the instance only for this gesture.",
+      "parameters": [
+        {
+          "name": "contours",
+          "type": "iterable of Outline",
+          "kind": "positional-or-keyword",
+          "description": "One or more distinct editable snapshots from gesture.context.outlines(). The host checks membership, closure and node data before enrolling them.",
+          "required": true
+        }
+      ]
+    },
+    "Gesture.include": {
+      "kind": "method",
+      "description": "Enroll one whole additional outline during begin_drag. Multiple calls with the same layer ID reuse its target. A layer can belong to a different glyph in the same font. No overlapping contour is allowed. Inspect mode rejects this operation.",
+      "signature": "Gesture.include(layer)",
+      "returns": "A Target covering all eligible local contours of the layer. The standard preview path draws only active-layer proposals, but all enrolled changes commit together.",
+      "parameters": [
+        {
+          "name": "layer",
+          "type": "flLayer",
+          "kind": "positional-or-keyword",
+          "description": "A live editable layer owned by a glyph in the same flPackage. Check existence, identity and editability. Other fonts, locked or automatic layers, instances, locked geometry and singular transforms can be rejected.",
+          "required": true
+        }
+      ]
+    },
+    "Target.points": {
+      "kind": "property",
+      "description": "The original coordinates in glyph units in native shape, contour and node order. A selection can include related handles. Reading again after a proposal still gives original positions. Use the same order and length for set_points.",
+      "type": "list of Point"
+    },
+    "Target.move": {
+      "kind": "method",
+      "description": "Translate the target by the full offset from the original positions. Multiple point operations on one target replace the previous proposal. Compose your own matrix or submit one complete list to combine operations.",
+      "signature": "Target.move(dx, dy)",
+      "returns": "`None`. Writes to the current frame.",
+      "parameters": [
+        {
+          "name": "dx",
+          "type": "number",
+          "kind": "positional-or-keyword",
+          "description": "Signed horizontal displacement in glyph units. Positive moves right.",
+          "required": true
+        },
+        {
+          "name": "dy",
+          "type": "number",
+          "kind": "positional-or-keyword",
+          "description": "Signed vertical displacement in glyph units. Positive moves up.",
+          "required": true
+        }
+      ]
+    },
+    "Target.scale": {
+      "kind": "method",
+      "description": "Scale original positions about the pivot. To change only the width, set y=1. Multiple point operations on one target replace the previous proposal. Compose your own matrix or submit one complete list to combine operations.",
+      "signature": "Target.scale(x, y=None, origin=(0, 0))",
+      "returns": "`None`. Writes to the current frame.",
+      "parameters": [
+        {
+          "name": "x",
+          "type": "number",
+          "kind": "positional-or-keyword",
+          "description": "Horizontal multiplier. Use 1 for unchanged, 1.1 for ten percent wider, or a negative value to reflect.",
+          "required": true
+        },
+        {
+          "name": "y",
+          "type": "number or None",
+          "kind": "positional-or-keyword",
+          "description": "Vertical multiplier. Omit for uniform scaling. Specify 1 for horizontal-only scaling.",
+          "required": false,
+          "default": "None"
+        },
+        {
+          "name": "origin",
+          "type": "pair of numbers",
+          "kind": "positional-or-keyword",
+          "description": "Fixed pivot in glyph coordinates. The default is the glyph origin. A gesture’s start point is a useful interactive pivot.",
+          "required": false,
+          "default": "(0, 0)"
+        }
+      ]
+    },
+    "Target.transform": {
+      "kind": "method",
+      "description": "Map every original target position with a single matrix. Multiple point operations on one target replace the previous proposal. Compose your own matrix or submit one complete list to combine operations.",
+      "signature": "Target.transform(matrix)",
+      "returns": "`None`. Writes to the current frame.",
+      "parameters": [
+        {
+          "name": "matrix",
+          "type": "PythonQt.QtGui.QTransform",
+          "kind": "positional-or-keyword",
+          "description": "Transform in glyph coordinates. For the six-value form use m11, m12, m21, m22, dx, dy. Translation is in glyph units. Keep all mapped coordinates finite.",
+          "required": true
+        }
+      ]
+    },
+    "Target.set_points": {
+      "kind": "method",
+      "description": "Submit explicit positions for the whole target. The last point proposal in a frame wins. The native host maps glyph values back to the original shape space.",
+      "signature": "Target.set_points(points)",
+      "returns": "`None`. A length mismatch or nonfinite coordinate rejects the edit.",
+      "parameters": [
+        {
+          "name": "points",
+          "type": "iterable of (x, y) pairs",
+          "kind": "positional-or-keyword",
+          "description": "One finite coordinate pair per original point. Use a list, tuple or generator. Preserve order and point count.",
+          "required": true
+        }
+      ]
+    },
+    "Target.add_contour": {
+      "kind": "method",
+      "description": "Append a cloned contour in a new shape on the target layer. Additions in a drag are cleared at the start of the next frame, so submit every desired contour again on each frame including release. No selection is required for a drawing tool.",
+      "signature": "Target.add_contour(contour)",
+      "returns": "`None`. The host rejects a null or empty contour.",
+      "parameters": [
+        {
+          "name": "contour",
+          "type": "flContour",
+          "kind": "positional-or-keyword",
+          "description": "A complete native contour with valid node types, positions and closure. Pass a constructed flContour. Node snapshot records alone are not contours. The clone uses the coordinates supplied for the destination layer.",
+          "required": true
+        }
+      ]
+    },
+    "Target.replace_nodes": {
+      "kind": "method",
+      "description": "Stage the full node order of one explicit whole contour in a command or preview drag. The original open or closed flag is preserved. Use this operation alone on that contour in a frame. A structural commit clears node selection. A live drag or the default selection target cannot replace topology.",
+      "signature": "Target.replace_nodes(sequence)",
+      "returns": "`None`. Validation happens before replacement. Unchanged original indices in their original order need no structural change.",
+      "parameters": [
+        {
+          "name": "sequence",
+          "type": "iterable of int or ext.Node",
+          "kind": "positional-or-keyword",
+          "description": "At least two nodes. A zero-based integer reuses that original node and metadata once. Omitted nodes are removed. A new Node creates fresh geometry. Start on-curve. End on-curve for an open path. Closed paths wrap to the first point. Use exactly two consecutive curve controls per cubic or one or more off controls per quadratic run. Do not mix control kinds in one segment.",
+          "required": true
+        }
+      ]
+    },
+    "ext.Point": {
+      "kind": "record",
+      "description": "Pair returned for positions, bounds calculations and deltas. Available on the module by qualified name and omitted from its wildcard export list.",
+      "signature": "ext.Point(x, y)",
+      "returns": "An immutable Point record.",
+      "parameters": [
+        {
+          "name": "x",
+          "type": "number",
+          "kind": "positional-or-keyword",
+          "description": "Horizontal coordinate or displacement. Units follow the enclosing attribute.",
+          "required": true
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "kind": "positional-or-keyword",
+          "description": "Vertical coordinate or displacement. Viewport Y increases downwards while glyph Y normally increases upwards.",
+          "required": true
+        }
+      ]
+    },
+    "Point.x": {
+      "kind": "record field",
+      "description": "Horizontal coordinate or displacement. Units follow the enclosing attribute.",
+      "type": "number"
+    },
+    "Point.y": {
+      "kind": "record field",
+      "description": "Vertical coordinate or displacement. Viewport Y increases downwards while glyph Y normally increases upwards.",
+      "type": "number"
+    },
+    "ext.Node": {
+      "kind": "record",
+      "description": "Node data in glyph units. Different from a mutable native flNode.",
+      "signature": "ext.Node(x, y, kind=\"on\", smooth=False, selected=False)",
+      "returns": "An immutable Node record.",
+      "parameters": [
+        {
+          "name": "x",
+          "type": "number",
+          "kind": "positional-or-keyword",
+          "description": "Horizontal position after shape and layer transforms. Supply finite values.",
+          "required": true
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "kind": "positional-or-keyword",
+          "description": "Vertical position after transforms in glyph units. Supply finite values.",
+          "required": true
+        },
+        {
+          "name": "kind",
+          "type": "str",
+          "kind": "positional-or-keyword",
+          "description": "`on` is an on-curve point, `curve` a cubic control and `off` a quadratic control. A closed contour can end with controls leading back to its first node.",
+          "required": false,
+          "default": "'on'"
+        },
+        {
+          "name": "smooth",
+          "type": "bool",
+          "kind": "positional-or-keyword",
+          "description": "Smooth connection flag, usually meaningful at on-curve points. False creates a nonsmooth point. It does not compute tangent positions.",
+          "required": false,
+          "default": "False"
+        },
+        {
+          "name": "selected",
+          "type": "bool",
+          "kind": "positional-or-keyword",
+          "description": "Snapshot selection state. Component hits report false. This flag does not request selection of newly inserted nodes.",
+          "required": false,
+          "default": "False"
+        }
+      ]
+    },
+    "Node.x": {
+      "kind": "record field",
+      "description": "Horizontal position after shape and layer transforms. Supply finite values.",
+      "type": "number"
+    },
+    "Node.y": {
+      "kind": "record field",
+      "description": "Vertical position after transforms in glyph units. Supply finite values.",
+      "type": "number"
+    },
+    "Node.kind": {
+      "kind": "record field",
+      "description": "`on` is an on-curve point, `curve` a cubic control and `off` a quadratic control. A closed contour can end with controls leading back to its first node.",
+      "type": "str"
+    },
+    "Node.smooth": {
+      "kind": "record field",
+      "description": "Smooth connection flag, usually meaningful at on-curve points. False creates a nonsmooth point. It does not compute tangent positions.",
+      "type": "bool"
+    },
+    "Node.selected": {
+      "kind": "record field",
+      "description": "Snapshot selection state. Component hits report false. This flag does not request selection of newly inserted nodes.",
+      "type": "bool"
+    },
+    "ext.Outline": {
+      "kind": "record",
+      "description": "One ordered local path from Context.outlines. Re-read it after a change before issuing another command.",
+      "signature": "ext.Outline(contour, closed, nodes, editable)",
+      "returns": "An immutable Outline record.",
+      "parameters": [
+        {
+          "name": "contour",
+          "type": "flContour",
+          "kind": "positional-or-keyword",
+          "description": "Native identity used to validate the target. Avoid direct mutations during a managed edit.",
+          "required": true
+        },
+        {
+          "name": "closed",
+          "type": "bool",
+          "kind": "positional-or-keyword",
+          "description": "True joins the last segment to the first on-curve point. False leaves two open endpoints.",
+          "required": true
+        },
+        {
+          "name": "nodes",
+          "type": "tuple of Node",
+          "kind": "positional-or-keyword",
+          "description": "Ordered values in glyph coordinates, including on-curve nodes and all controls.",
+          "required": true
+        },
+        {
+          "name": "editable",
+          "type": "bool",
+          "kind": "positional-or-keyword",
+          "description": "True when the layer, shape and transform pass the outline checks. Context and transaction checks still apply.",
+          "required": true
+        }
+      ]
+    },
+    "Outline.contour": {
+      "kind": "record field",
+      "description": "Native identity used to validate the target. Avoid direct mutations during a managed edit.",
+      "type": "flContour"
+    },
+    "Outline.closed": {
+      "kind": "record field",
+      "description": "True joins the last segment to the first on-curve point. False leaves two open endpoints.",
+      "type": "bool"
+    },
+    "Outline.nodes": {
+      "kind": "record field",
+      "description": "Ordered values in glyph coordinates, including on-curve nodes and all controls.",
+      "type": "tuple of Node"
+    },
+    "Outline.editable": {
+      "kind": "record field",
+      "description": "True when the layer, shape and transform pass the outline checks. Context and transaction checks still apply.",
+      "type": "bool"
+    },
+    "ext.NodeHit": {
+      "kind": "record",
+      "description": "Nearest point returned by Context.nearest_node. Test component_index with `is None` because zero is a valid component index.",
+      "signature": "ext.NodeHit(node, contour_index, node_index, component_index, component_name)",
+      "returns": "An immutable NodeHit record.",
+      "parameters": [
+        {
+          "name": "node",
+          "type": "Node",
+          "kind": "positional-or-keyword",
+          "description": "Snapshot at the winning position in glyph units. Safe to read during inspection.",
+          "required": true
+        },
+        {
+          "name": "contour_index",
+          "type": "int",
+          "kind": "positional-or-keyword",
+          "description": "Zero-based local outline index, or the index inside this component’s placed contours. Never use a component index to edit a local path.",
+          "required": true
+        },
+        {
+          "name": "node_index",
+          "type": "int",
+          "kind": "positional-or-keyword",
+          "description": "Zero-based position inside that contour, counting handles as well as on-curve points.",
+          "required": true
+        },
+        {
+          "name": "component_index",
+          "type": "int or None",
+          "kind": "positional-or-keyword",
+          "description": "Position among top-level components, starting at zero. None for a local node.",
+          "required": true
+        },
+        {
+          "name": "component_name",
+          "type": "str or None",
+          "kind": "positional-or-keyword",
+          "description": "Referenced base glyph name of the top-level component. None for a local node.",
+          "required": true
+        }
+      ]
+    },
+    "NodeHit.node": {
+      "kind": "record field",
+      "description": "Snapshot at the winning position in glyph units. Safe to read during inspection.",
+      "type": "Node"
+    },
+    "NodeHit.contour_index": {
+      "kind": "record field",
+      "description": "Zero-based local outline index, or the index inside this component’s placed contours. Never use a component index to edit a local path.",
+      "type": "int"
+    },
+    "NodeHit.node_index": {
+      "kind": "record field",
+      "description": "Zero-based position inside that contour, counting handles as well as on-curve points.",
+      "type": "int"
+    },
+    "NodeHit.component_index": {
+      "kind": "record field",
+      "description": "Position among top-level components, starting at zero. None for a local node.",
+      "type": "int or None"
+    },
+    "NodeHit.component_name": {
+      "kind": "record field",
+      "description": "Referenced base glyph name of the top-level component. None for a local node.",
+      "type": "str or None"
+    },
+    "glyphscompat.load_plugin": {
+      "kind": "function",
+      "description": "Register one Python .glyphsTool or .glyphsPalette. Inside a launcher the bundle joins the current registration. A duplicate active bundle ID under another owner is rejected. A console call publishes under the bundle identity. A palette becomes a native panel. Use a stable launcher file to keep reload identity.",
+      "signature": "glyphscompat.load_plugin(bundle, *, grid=None, icon=None, backend=\"auto\")",
+      "returns": "The generated Panel or Tool adapter class. Inside a whole-script run publication occurs after the file completes. Use status afterwards in another run. A missing Info.plist, invalid entry point or unsupported setup can raise an exception.",
+      "parameters": [
+        {
+          "name": "bundle",
+          "type": "str or PathLike",
+          "kind": "positional-or-keyword",
+          "description": "Root directory containing Contents/Info.plist and Contents/Resources. NSPrincipalClass and CFBundleIdentifier are required. PyMainFileNames defaults to plugin.py. Entry files must stay inside the bundle. Relative paths resolve beside the running extension file when available.",
+          "required": true
+        },
+        {
+          "name": "grid",
+          "type": "positive finite number or None",
+          "kind": "keyword-only",
+          "description": "Square grid size in font units exposed to compatible tools such as Pixel Tool. None uses the horizontal FontLab grid spacing with a fallback of one. No effect on palette layout.",
+          "required": false,
+          "default": "None"
+        },
+        {
+          "name": "icon",
+          "type": "SVG, QIcon or None",
+          "kind": "keyword-only",
+          "description": "Optional FontLab artwork override. SVG enables toolbar integration for a tool. For relative paths use the launcher’s folder. Prefer inline markup or a full path. Original PDF toolbar art is not used.",
+          "required": false,
+          "default": "None"
+        },
+        {
+          "name": "backend",
+          "type": "str",
+          "kind": "keyword-only",
+          "description": "`auto` prefers Glyport with per-tool fallback for supported setup failures. `glyport` requires Glyport. `local` requests the smaller adapter with exactly one Python entry file. Palettes require Glyport. Runtime failures do not replay a gesture with another backend.",
+          "required": false,
+          "default": "'auto'"
+        }
+      ]
+    },
+    "glyphscompat.status": {
+      "kind": "function",
+      "description": "Inspect registered compatibility tools and palettes. Disabled or removed entries are absent. An ordinary native extension is absent too.",
+      "signature": "glyphscompat.status()",
+      "returns": "Tuple of dictionaries with title, backend and reason. Empty when no compatibility registrations are loaded.",
+      "parameters": []
+    },
+    "PluginStatus.title": {
+      "kind": "dictionary key",
+      "description": "Registered display name.",
+      "type": "str"
+    },
+    "PluginStatus.backend": {
+      "kind": "dictionary key",
+      "description": "Active implementation, either glyport or local. The auto request resolves to one of these.",
+      "type": "str"
+    },
+    "PluginStatus.reason": {
+      "kind": "dictionary key",
+      "description": "Diagnostic from an automatic fallback. None on a normal load or an explicitly requested local backend.",
+      "type": "str or None"
+    },
+    "fl.MainWindow": {
+      "kind": "function",
+      "description": "Return the current application main window. Call inside the running GUI.",
+      "signature": "fl.MainWindow()",
+      "returns": "Host main window, or an empty reference if unavailable.",
+      "parameters": []
+    },
+    "fl.PanelManager": {
+      "kind": "function",
+      "description": "Access the native docking manager. An ext.Panel uses it through the extension host.",
+      "signature": "fl.PanelManager()",
+      "returns": "YPanelManager instance when available.",
+      "parameters": []
+    },
+    "fl.CreatePanel": {
+      "kind": "function",
+      "description": "Construct a legacy panel and register it separately with the main window. The final two arguments are parsed by the current native binding, but it constructs the widget with the ID and title. Prefer the two-argument form.",
+      "signature": "fl.CreatePanel(id, title='', resizePolicy=Default, parent=None, /)",
+      "returns": "A YPanelWidget.",
+      "parameters": [
+        {
+          "name": "id",
+          "type": "int",
+          "kind": "positional-only",
+          "description": "Stable unique panel ID. First check window.customPanel(id). Collisions do not replace a registered widget.",
+          "required": true
+        },
+        {
+          "name": "title",
+          "type": "str",
+          "kind": "positional-only",
+          "description": "Panel caption. Defaults to an empty string.",
+          "required": false,
+          "default": "''"
+        },
+        {
+          "name": "resizePolicy",
+          "type": "YPanelWidget.ResizePolicy",
+          "kind": "positional-only",
+          "description": "Optional legacy resize policy. Default denotes the native policy. Omit it for new calls.",
+          "required": false,
+          "default": "Default"
+        },
+        {
+          "name": "parent",
+          "type": "QWidget",
+          "kind": "positional-only",
+          "description": "Optional legacy parent. Omit it and let the docking system own the registered panel.",
+          "required": false,
+          "default": "None"
+        }
+      ]
+    },
+    "window.customPanel": {
+      "kind": "method",
+      "description": "Look up a registered custom panel before creating one.",
+      "signature": "window.customPanel(id, /)",
+      "returns": "YPanelWidget or None.",
+      "parameters": [
+        {
+          "name": "id",
+          "type": "int",
+          "kind": "positional-only",
+          "description": "Panel ID used with CreatePanel.",
+          "required": true
+        }
+      ]
+    },
+    "window.registerCustomPanel": {
+      "kind": "method",
+      "description": "Register a legacy panel with the docking manager and Window > Panels. With an ID collision the original panel stays registered.",
+      "signature": "window.registerCustomPanel(panel, /)",
+      "returns": "`None`.",
+      "parameters": [
+        {
+          "name": "panel",
+          "type": "YPanelWidget",
+          "kind": "positional-only",
+          "description": "Live panel created by fl.CreatePanel. Delete only a widget your script owns.",
+          "required": true
+        }
+      ]
+    },
+    "window.showPanel": {
+      "kind": "method",
+      "description": "Show or hide a registered native panel. Hiding keeps its widget alive.",
+      "signature": "window.showPanel(id, visible, /)",
+      "returns": "`None`.",
+      "parameters": [
+        {
+          "name": "id",
+          "type": "int",
+          "kind": "positional-only",
+          "description": "Registered panel ID.",
+          "required": true
+        },
+        {
+          "name": "visible",
+          "type": "bool",
+          "kind": "positional-only",
+          "description": "True to display and False to hide.",
+          "required": true
+        }
+      ]
+    },
+    "workspace.registerPythonTool": {
+      "kind": "method",
+      "description": "Register a callback object in Tools > Tool on the GUI thread. The registry retains the object. Registration alone does not activate the tool. There are no managed targets in this protocol.",
+      "signature": "workspace.registerPythonTool(name, icon, object, /)",
+      "returns": "Integer token for unregisterPythonTool.",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "str",
+          "kind": "positional-only",
+          "description": "Nonblank action title.",
+          "required": true
+        },
+        {
+          "name": "icon",
+          "type": "QIcon or None",
+          "kind": "positional-only",
+          "description": "Optional PythonQt menu icon. Use the managed SVG option for toolbar integration.",
+          "required": true
+        },
+        {
+          "name": "object",
+          "type": "object",
+          "kind": "positional-only",
+          "description": "Instance implementing any of the legacy callbacks below. Supply an instance here. This differs from ext.register, which takes classes.",
+          "required": true
+        }
+      ]
+    },
+    "workspace.unregisterPythonTool": {
+      "kind": "method",
+      "description": "Remove the action and release the callback object. Removing the active tool returns the workspace to its editor.",
+      "signature": "workspace.unregisterPythonTool(token, /)",
+      "returns": "True when removed. False for an unknown or mismatched token.",
+      "parameters": [
+        {
+          "name": "token",
+          "type": "int",
+          "kind": "positional-only",
+          "description": "Token from this workspace’s registerPythonTool call.",
+          "required": true
+        }
+      ]
+    },
+    "LegacyTool.activate": {
+      "kind": "callback",
+      "description": "The registered callback object became active. Initialize transient state.",
+      "signature": "LegacyTool.activate()",
+      "returns": "Ignored. Return `None`.",
+      "parameters": []
+    },
+    "LegacyTool.deactivate": {
+      "kind": "callback",
+      "description": "The registered callback object lost activation. Clear transient state.",
+      "signature": "LegacyTool.deactivate()",
+      "returns": "Ignored. Return `None`.",
+      "parameters": []
+    },
+    "LegacyTool.mousePressed": {
+      "kind": "callback",
+      "description": "Handle a pointer press on the canvas. These callbacks use camelCase.",
+      "signature": "LegacyTool.mousePressed(event, canvas)",
+      "returns": "Return a truthy value to consume input, False or None to pass it through.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "QMouseEvent",
+          "kind": "positional-or-keyword",
+          "description": "Borrowed PythonQt event. Read it synchronously. Do not retain it.",
+          "required": true
+        },
+        {
+          "name": "canvas",
+          "type": "flCanvas",
+          "kind": "positional-or-keyword",
+          "description": "Live canvas that received this input or paint call. Use this canvas for mapping.",
+          "required": true
+        }
+      ]
+    },
+    "LegacyTool.mouseMoved": {
+      "kind": "callback",
+      "description": "Handle a pointer move with or without a button on the canvas. These callbacks use camelCase.",
+      "signature": "LegacyTool.mouseMoved(event, canvas)",
+      "returns": "Return a truthy value to consume input, False or None to pass it through.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "QMouseEvent",
+          "kind": "positional-or-keyword",
+          "description": "Borrowed PythonQt event. Read it synchronously. Do not retain it.",
+          "required": true
+        },
+        {
+          "name": "canvas",
+          "type": "flCanvas",
+          "kind": "positional-or-keyword",
+          "description": "Live canvas that received this input or paint call. Use this canvas for mapping.",
+          "required": true
+        }
+      ]
+    },
+    "LegacyTool.mouseReleased": {
+      "kind": "callback",
+      "description": "Handle a pointer release on the canvas. These callbacks use camelCase.",
+      "signature": "LegacyTool.mouseReleased(event, canvas)",
+      "returns": "Return a truthy value to consume input, False or None to pass it through.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "QMouseEvent",
+          "kind": "positional-or-keyword",
+          "description": "Borrowed PythonQt event. Read it synchronously. Do not retain it.",
+          "required": true
+        },
+        {
+          "name": "canvas",
+          "type": "flCanvas",
+          "kind": "positional-or-keyword",
+          "description": "Live canvas that received this input or paint call. Use this canvas for mapping.",
+          "required": true
+        }
+      ]
+    },
+    "LegacyTool.mouseDoubleClicked": {
+      "kind": "callback",
+      "description": "Handle a double click on the canvas. These callbacks use camelCase.",
+      "signature": "LegacyTool.mouseDoubleClicked(event, canvas)",
+      "returns": "Return a truthy value to consume input, False or None to pass it through.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "QMouseEvent",
+          "kind": "positional-or-keyword",
+          "description": "Borrowed PythonQt event. Read it synchronously. Do not retain it.",
+          "required": true
+        },
+        {
+          "name": "canvas",
+          "type": "flCanvas",
+          "kind": "positional-or-keyword",
+          "description": "Live canvas that received this input or paint call. Use this canvas for mapping.",
+          "required": true
+        }
+      ]
+    },
+    "LegacyTool.keyPressed": {
+      "kind": "callback",
+      "description": "Handle a key press on the canvas. These callbacks use camelCase.",
+      "signature": "LegacyTool.keyPressed(event, canvas)",
+      "returns": "Return a truthy value to consume input, False or None to pass it through.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "QKeyEvent",
+          "kind": "positional-or-keyword",
+          "description": "Borrowed PythonQt event. Read it synchronously. Do not retain it.",
+          "required": true
+        },
+        {
+          "name": "canvas",
+          "type": "flCanvas",
+          "kind": "positional-or-keyword",
+          "description": "Live canvas that received this input or paint call. Use this canvas for mapping.",
+          "required": true
+        }
+      ]
+    },
+    "LegacyTool.keyReleased": {
+      "kind": "callback",
+      "description": "Handle a key release on the canvas. These callbacks use camelCase.",
+      "signature": "LegacyTool.keyReleased(event, canvas)",
+      "returns": "Return a truthy value to consume input, False or None to pass it through.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "QKeyEvent",
+          "kind": "positional-or-keyword",
+          "description": "Borrowed PythonQt event. Read it synchronously. Do not retain it.",
+          "required": true
+        },
+        {
+          "name": "canvas",
+          "type": "flCanvas",
+          "kind": "positional-or-keyword",
+          "description": "Live canvas that received this input or paint call. Use this canvas for mapping.",
+          "required": true
+        }
+      ]
+    },
+    "LegacyTool.paint": {
+      "kind": "callback",
+      "description": "Draw over the editor while the callback object is active. The host restores painter state.",
+      "signature": "LegacyTool.paint(painter, canvas)",
+      "returns": "Ignored. Return `None`.",
+      "parameters": [
+        {
+          "name": "painter",
+          "type": "QPainter",
+          "kind": "positional-or-keyword",
+          "description": "Borrowed painter in logical viewport pixels. Set your own pen and brush. Do not call `end()` or store this painter.",
+          "required": true
+        },
+        {
+          "name": "canvas",
+          "type": "flCanvas",
+          "kind": "positional-or-keyword",
+          "description": "Live canvas that received this input or paint call. Use this canvas for mapping.",
+          "required": true
+        }
+      ]
+    },
+    "canvas.appendPythonPainter": {
+      "kind": "method",
+      "description": "Register a standalone painter on one live canvas. FontLab guards against recursive painting and restores painter state. A callback error is reported to Python output.",
+      "signature": "canvas.appendPythonPainter(callback, order=0, /)",
+      "returns": "Integer token for this canvas.",
+      "parameters": [
+        {
+          "name": "callback",
+          "type": "callable(painter, canvas)",
+          "kind": "positional-only",
+          "description": "Receives a borrowed QPainter reset to viewport coordinates, followed by the flCanvas being drawn. Return value is ignored.",
+          "required": true
+        },
+        {
+          "name": "order",
+          "type": "int",
+          "kind": "positional-only",
+          "description": "`fl.flCanvas.UnderOwner` (0) draws before the owner. `fl.flCanvas.OverOwner` (1) draws above it. Other values raise ValueError.",
+          "required": false,
+          "default": "0"
+        }
+      ]
+    },
+    "canvas.removePythonPainter": {
+      "kind": "method",
+      "description": "Unregister a standalone painter from its original canvas and request repainting.",
+      "signature": "canvas.removePythonPainter(token, /)",
+      "returns": "True when removed. False when the token is unknown or belongs to a different canvas.",
+      "parameters": [
+        {
+          "name": "token",
+          "type": "int",
+          "kind": "positional-only",
+          "description": "Token returned by appendPythonPainter on this canvas.",
+          "required": true
+        }
+      ]
+    }
+  }
+}

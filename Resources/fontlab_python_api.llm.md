@@ -1,11 +1,14 @@
 @fontlab-python-api v1
 
 [notes]
+extensions	For a new FontLab plugin write one .py file. Use from fontlab import extensions as ext, subclass ext.Panel with build(self, ui) or ext.Tool with drag(self, gesture), then call ext.register(MyClass) once with one or more classes. Rerun the file in Scripting to develop. To install a .py file or an intact Python .glyphsTool or .glyphsPalette, choose Script > Install Plugin or use ext.install(path, startup=True). Use Script > Plugins… to unload or remove a plugin, or Unload Script in Scripting for the open file. Both affect all tools and panels from that file. Glyport is bundled. Only tools have local fallback. No launcher is required. Use mode='preview' or 'live' for edits, or 'inspect' for a non-editing drag without gesture.selection. Opt into select_nodes, marquee, snap, pan, zoom, auto_scroll individually. Use ctx.nearest_node(event.viewport, components=True) for read-only hit testing, ctx.select_contours(paths, toggle=False) for local node selection and ctx.outline_path(paths) for highlighting. For managed edits use gesture.selection and gesture.include(layer) within one font. Read ctx.outlines() for ordered glyph-space nodes. Use gesture.target_contours(paths) in begin_drag or with ctx.edit(title, paths) as targets for commands. Use target.set_points for movement and target.replace_nodes with original indices and ext.Node values in a command or preview for structural edits. Use ctx.view_transform for overlays, ctx.redraw() for refresh and context_menu(event) for right-click actions. Legacy CreatePanel and flWorkspace.registerPythonTool retain their separate protocols.
 CurrentFont	returns fgFont; use flPackage.findName for flGlyph.inkBox
 update	For direct editor edits use scoped flItems.notifyChangesApplied(title, [layer, glyph]) before/after with recursive history. update()/Update() are not a substitute for Undo enrollment.
 py_names	pygate alias mapping disabled in FL9; classes use fl* names at runtime
 format	c=classes; p=property names; pd=property description/access; m=instance methods; s=static methods; t=constructor documentation; x=protocol methods. Static methods are listed separately from instance methods.
 availability	Check installed capabilities before using an API; methods and tools vary by FontLab build.
+features	For focused OpenType edits use get_feature_context, preview_feature_edit and optional shape_feature_text checks in one session. Apply only the reviewed proposal with apply_feature_edit. Source edits leave visual Lookups and published tables unchanged. Only publish on request with compile_features using compile_revision as revision.
+file_output	get_features, get_lookups and get_opentype_tables read the font but write a file if output_path is supplied. Omit output_path for inspection.
 
 [fl.fn]
 AllFonts	AllFonts() -> list[fgFont]
@@ -39,6 +42,8 @@ fgOFFCURVE	Node off-curve type
 {"alias":"mcp_tools","fn":{"available":"available() -> bool","list_tools":"list_tools() -> list[dict]","call":"call(name, **kwargs)"},"dynamic":"each MCP tool as top-level callable except run_python,get_python_output","err":"fontpr.Error"}
 
 [mcp]
+get_mcp_settings	R		Read global MCP Python execution settings, allowed ranges, defaults, and read-only transport settings. Includes the cooperative Python time budget, source/output character limits and retained output-log capacity. Does not expose authentication tokens or grant Python permission.
+set_mcp_settings	M	patch	Validate and persist a partial patch of global MCP settings. Applies to subsequent calls without restart; outside font Undo. python_timeout_seconds is 0.1..3600 (default 5). Python deadlines cannot interrupt blocked native calls. The matching bridge adjusts its response wait automatically. Does not change Python permission or enable/disable external access. Read get_mcp_settings for current values and constraints.
 get_preferences	R	query?,keys?,offset?,limit?	Read FontLab application preferences without an open font. Returns exact keys, values and types. Search keys with query or select exact keys. Credentials and unsupported value types are excluded. Use explain for preference meaning and allowed values.
 set_preferences	M	patch	Patch FontLab application preferences using exact keys and value types from get_preferences. Persists changes and refreshes preference listeners. Validate meaning and enum/range constraints with explain first. Some settings require a restart. Credentials and unsupported keys cannot be changed. Preferences are not part of font Undo.
 list_aidus_files	R	root?,path?,offset?,limit?	Discover or list the two allowed file folders under FontLab's user data folder: aidus=Aidus, scripts=Scripts/Aidus. No Python or open font required. With no arguments returns absolute roots; with root lists one directory, without recursion. Missing folders return exists=false; writes create parents. Links are listed but cannot be followed. Listing order is filesystem order; paginate without modifying the directory.
@@ -51,24 +56,37 @@ close_font	M	font_id?,font_name?,save?	Close the active or requested font withou
 list_fonts	R		List open fonts.
 get_active_font	R		Return the active font.
 set_active_font	M	font_id?,font_name?	Activate an open font by id or name.
+get_feature_context	R	font_id?,tag?,lookup?,selection?,occurrence?,start?,end?,section?,filter?,offset?,limit?	Start here for focused OpenType edits or explanations. Reads pending Features text and diagnostics without publishing. Without a tag lists owners. A tag or lookup returns target_id, exact editable body, nearby scope and dependencies. A missing tag targets a new feature. Use preview_feature_edit then apply_feature_edit for requested edits.
+preview_feature_edit	R	font_id,revision,edits,samples?	Compile scoped OpenType changes privately. Return proposal_id, diff, warnings and test results. Include positive and unchanged controls where possible. Correct compilation/check failures without weakening assertions. For an edit request call apply_feature_edit with the reviewed proposal. No font mutation or publication.
+shape_feature_text	R	font_id,revision,proposal_id?,tag?,samples	Test one-script runs against private original and optional proposed FEA. Returns visual glyphs, logical clusters, advances, offsets and feature off/on controls. Additional proposal assertions are retained for Apply. No publication.
+apply_feature_edit	M	font_id,revision,proposal_id	Apply exactly one validated preview_feature_edit after review. One undoable source change only. Preserve Lookups and published tables. Use compile_revision with compile_features only if explicitly asked to publish. Never retry a declined or stale edit by replacing whole source.
+get_features	R	font_id?,font_name?,output_path?,format?,overwrite?	Read complete Features panel source as data:{text:string}, with a revision covering source, shared classes and glyph order. Prefer get_feature_context for scoped edits or analysis. Optional file exchange writes the data object as UTF-8 JSON or the source as .fea text. Does not decompile or compile tables.
+set_features	M	font_id?,font_name?,version,revision,data?,data_path?,format?,validate?,dry_run?	Replace the entire Features document from data:{text:string} or a local JSON/.fea file. For individual features use get_feature_context and preview_feature_edit. Requires version 1 and the get_features revision. By default compile-validates a detached candidate before one undoable source edit; retains current compiled tables and visual Lookups. validate:false explicitly permits draft source. Does not publish compiled tables; use compile_features.
+compile_features	M	font_id?,font_name?,revision,dry_run?	Compile current Features text with Classes panel data, then publish GSUB/GPOS/GDEF as one undoable change. On failure retain source and the last good tables. Does not regenerate visual Lookups. Returns compiler warnings. dry_run validates and reports candidate table sizes/hashes without publishing.
+get_opentype_tables	R	font_id?,font_name?,tags?,include_data?,output_path?,format?,overwrite?	Inspect stored OpenType table bytes: tags, byte counts and SHA-256 hashes. These are last stored/published bytes, not a fresh font export; uncompiled Features/Lookups edits are not included. Optional base64 data or JSON file export; binary export requires exactly one tag. Never compiles or modifies the font.
+get_lookups	R	font_id?,font_name?,output_path?,overwrite?	Read the editable Lookups panel document as versioned JSON, including glyph classifications, classes, scripts/features, lookup rules, flags and anchors. Works with the panel closed. Return data unchanged except intended edits to set_lookups with the returned revision. Does not compile or change Features text. For large fonts use output_path to export data as a local JSON file instead of returning it inline.
+set_lookups	M	font_id?,font_name?,version,revision,data_path?,data?,dry_run?	Replace the editable Lookups document with JSON from get_lookups. Validates references before one undoable edit. Requires the read revision to reject stale writes. Preserves Features text, last compiled tables and panel state. Does not compile; use Lookups panel Compile afterwards. dry_run validates without editing. data is the complete document, not a patch.
 get_font_info	R	font_id?,font_name?,detail?,master_name?,kind?,offset?,limit?	Return package-level font info JSON without glyph outlines. Full metadata can be large because it includes kerning, groups, features and lib data. For alignment zones and standard stems use get_font_hinting instead, or detail='hinting'; no Python required. Use set_font_info for metadata patches.
 get_font_hinting	R	font_id?,font_name?,master_name?,kind?,offset?,limit?	Read font-level alignment zones and standard stems directly, without glyphs, kerning, features or Python. Returns paged exact records for one master, plus available master names. Distinguishes PostScript, TrueType and family zones. PostScript zones match Font Info's guideline-derived values. Use this for 'list/show my font's zones/stems'; get_layer_hints is glyph-level and is not a replacement. Follow next_offset when has_more=true.
-set_font_info	M	font_id?,font_name?,font_info?,master_name?,all_masters?,scale_upm?	Patch FontInfo metadata on the active or requested font using FontInfo/Python-style field names. Accepts font_info as an object, or top-level fields. Common fields include familyName/family_name, styleName/style_name, postscriptFontName, postscriptFullName, openTypeNameDesigner, openTypeOS2VendorID, copyright, trademark, versionMajor, versionMinor, unitsPerEm/upm, ascender, descender, xHeight, capHeight, openTypeOS2WeightClass, openTypeOS2WidthClass, and masters:[{name,...}] for per-master patches. Does not replace arbitrary full VFJ font JSON.
+set_font_info	M	font_id?,font_name?,font_info?,master_name?,all_masters?,scale_upm?	Patch FontInfo metadata on the active or requested font using FontInfo/Python-style field names. Accepts font_info as an object, or top-level fields. Common fields include familyName/family_name, styleName/style_name, postscriptFontName, postscriptFullName, openTypeNameDesigner, openTypeOS2VendorID, copyright, trademark, versionMajor, versionMinor, unitsPerEm/upm, ascender, descender, xHeight, capHeight, openTypeOS2WeightClass, openTypeOS2WidthClass, and masters:[{name,...}] for per-master patches. Other settings can be patched with other_data (or otherData). other_data.nametablePath is a font-wide custom .nam path; an empty string or null restores standard mapping. Setting it reloads the mapping. Does not replace arbitrary full VFJ font JSON.
 list_glyphs	R	font_id?,font_name?,detail?,query?,limit?,offset?,min_contour_count?,max_contour_count?,min_component_count?,min_bottom?,max_bottom?,has_unicode?,script?	List glyphs. For requests like 'glyphs with 3 or more contours', use min_contour_count with basic detail for compact results. For bottom/minY range requests, use min_bottom and max_bottom so the tool filters exactly. Use detail='facts' when glyph facts such as bounds.height are needed for comparisons. For comparisons, the caller must apply the numeric predicate exactly, e.g. taller than height 696 means bounds.height > 696 only. contour_count is real contours across glyph layers and is not shape_count.
 get_current_glyphs	R		Return current glyphs using flWorkspace::instance().getSelectedGlyphs(glyphs): the active glyph when a glyph window is active, or selected glyphs when a font window is active. Use this for questions like 'what is the name of current glyph?' or 'which glyphs are selected?'.
 get_active_glyphs	R		Deprecated alias for get_current_glyphs. Return current glyphs using flWorkspace::instance().getSelectedGlyphs(glyphs).
 explain	R	query?,id?,section?,limit?,max_chars?	Search FontLab Quick Help content loaded in the current workspace. Use this first for explain, how-to, tutorial, UI control, tool, panel, setting, and action questions. For exact Quick Help/status-tip ids, pass id such as 'bar_glyph.valueLSB' or '@bar_glyph.valueLSB'. For natural-language topics, pass a short query. This tool is read-only and never changes font or editor state.
-set_active_glyph	M	glyph_name,font_id?,font_name?	Make a glyph current.
-get_glyph	R	glyph_name,detail?,layer_name?,mark_glyph?,component_index?,nodes_format?,font_id?,font_name?	Return full VFJ JSON for a glyph. Contours are exported with nodes_list: an array of node objects with x, y, type, and flag fields, instead of compact node strings. Use this for glyph geometry questions such as top, bottom, bounds, contours, nodes and point coordinates. The @ character glyph is named 'at'.
-build_glyph	M	font_id?,font_name?,glyph_name,recipe,direction?,layer_name?,replace?,auto_layer?,dry_run?	Build a glyph from a bounded explicit recipe using FontLab's construction engine. Inspect sources with get_glyph detail=construction first. Syntax: =ligature+mark@top_2[_top] or =base&second+mark@top[_top]. No expressions or implicit mark positioning. Validates dependencies and builds a temporary layer before committing. One exact master layer only; preserves other layers. Replaces target shapes/components/anchors and width. New glyphs are unencoded. Does not create OpenType substitutions. Returned resolved_components group numbers follow recipe order, not visual RTL order. Undo supported.
+set_active_glyph	M	glyph_name,font_id?,font_name?	Set the active package and internal current-glyph reference. Does not open or switch a glyph window, change its displayed glyph, or select glyphs in the Font window. UI-triggered actions still use the actual window selection; use run_actions with explicit glyph_names for model edits.
+get_glyph	R	glyph_name,detail?,layer_name?,mark_glyph?,component_index?,nodes_format?,font_id?,font_name?	Read one glyph. detail=construction returns compact layer names, anchors, component identities/transforms and width. Omit detail for full writable VFJ, including outlines, mask and bones. For just these two members use get_layer_geometry. Choose the representation needed for the operation; construction is not a replacement payload. For indexed node edits use get_glyph_nodes. Full contours use nodes_list with x, y, type and flags.
+build_glyph	M	font_id?,font_name?,glyph_name,recipe,direction?,layer_name?,replace?,auto_layer?,dry_run?	Build a glyph from a bounded explicit recipe using FontLab's construction engine. Use get_glyph detail=construction when source anchors, layers or placement facts are not yet known. Syntax: =ligature+mark@top_2[_top] or =base&second+mark@top[_top]. No expressions or implicit mark positioning. Validates dependencies and builds a temporary layer before committing. One exact master layer only; preserves other layers. Replaces target shapes/components/anchors and width. New glyphs are unencoded. Does not create OpenType substitutions. Returned resolved_components group numbers follow recipe order, not visual RTL order. Undo supported.
 set_glyph_anchors	M	font_id?,font_name?,glyph_name,layer_name?,anchors	Patch named anchors on one existing non-Auto layer. Each patch has name and optional x,y,expression_x,expression_y,cloud_enabled,mark_enabled or remove=true. New anchors require x and y. Coordinates clear expressions on that axis unless an expression is supplied. All patches are validated before application; unrelated anchors and other layers are preserved. mark_enabled requires cloud_enabled. Auto Layer anchors must be edited at their source. Undo supported.
 get_layer_hints	R	font_id?,font_name?,glyph_name,layer_name?,offset?,limit?,include_tth?	Read stored PostScript stem/ghost hints on one glyph layer without outlines or whole-glyph JSON. These are actual hints, not detected preview stems. Returns zero-based hint_index, orientation, position, width, ghost, name, lock/link/expression state, pagination and tth_command_count. Horizontal position is y, vertical position is x, in layer font units. No Python needed. include_tth optionally reads native TrueType command strings; this tool pair edits PostScript hints only.
 edit_layer_hints	M	font_id?,font_name?,glyph_name,layer_name?,dry_run?,operations	Atomically add, set, move or delete stored PostScript hints in one existing non-Auto glyph layer with Undo. No Python or full glyph replacement needed. Read get_layer_hints first. Indices refer only to hints (not guidelines) and to the result of preceding operations; delete original indices descending. Coordinates are layer font units. Ordinary widths must be positive; native ghost widths are -20 top or 21 bottom and require horizontal orientation. Linked/expression geometry needs explicit detach=true, which freezes the hint and does not move outlines. Existing hint identities, unrelated guides/anchors/outlines, other layers and TrueType instructions are preserved. Locked hints must be unlocked in FontLab first.
-get_glyph_nodes	R	glyph_name,font_id?,font_name?,layer_name?,shape_index?,contour_index?	Inspect indexed nodes in one glyph layer without full VFJ. Coordinates are local to each shape; shape_transform maps them to layer coordinates. Indices are zero-based storage indices. type=on is an endpoint, curve is an ordinary cubic Bezier handle, off is a quadratic handle. Returns vertical_extrema (y extrema) and horizontal_extrema (x extrema) indices of existing smooth curve extrema. Components/groups are reported as unsupported, never silently decomposed. Use before edit_glyph_nodes.
-edit_glyph_nodes	M	glyph_name,font_id?,font_name?,layer_name?,dry_run?,operations	Apply 1..256 sequential native node/curve edits to one existing non-Auto layer, atomically with Undo. No Python needed. Indices refer to the result of preceding operations; process original indices descending for insert/delete batches. Inspect first. Returns changed contours with fresh indices. Coordinates and vectors are shape-local font units. Supports on endpoints, off quadratic controls and curve cubic controls. For duplicate all vertical extrema horizontally by 5 use op=duplicate_extrema, axis=y, distance=5; it selects existing extrema and follows contour direction automatically. Components/groups must be edited at their source.
+get_layer_geometry	R	glyph_name,layer_name?,font_id?,font_name?	Read the local mask and bones of one glyph layer. Returns mask.elements, bones.elements and bones.metadata as writable VFJ, plus mask_storage and the legacy mask name when applicable. Empty collections return empty arrays. Use set_layer_geometry to replace a member or edit_glyph_nodes with collection to edit individual nodes.
+set_layer_geometry	M	glyph_name,layer_name?,font_id?,font_name?,mask?,bones?,dry_run?	Replace the local mask, bones, or both on one existing glyph layer with one undo step. Supply at least one member from get_layer_geometry. Omitted members, the outline and other layers are preserved. An empty elements array clears that member. A legacy mask keeps its physical layer and other attributes. Use get_vfj_schema(topic=element) for VFJ element fields.
+get_glyph_nodes	R	glyph_name,font_id?,font_name?,layer_name?,collection?,shape_index?,contour_index?	Inspect indexed outline, mask or bones nodes in one glyph layer without full VFJ. Coordinates are local to each shape; shape_transform maps them to layer coordinates. Indices are zero-based storage indices. type=on is an endpoint, curve is an ordinary cubic Bezier handle, off is a quadratic handle. Returns vertical_extrema (y extrema) and horizontal_extrema (x extrema) indices of existing smooth curve extrema. Smart Corners filters expose their editable source nodes with smart_radius and smart_corner_applicable; other components/groups are unsupported. Use before edit_glyph_nodes.
+edit_glyph_nodes	M	glyph_name,font_id?,font_name?,layer_name?,collection?,dry_run?,operations	Apply 1..256 sequential edits to outline, mask or bones nodes on one non-Auto layer with Undo. Bones do not support smart_corner filters. No Python needed. Indices refer to the result of preceding operations; process original indices descending for insert/delete batches. Inspect first. Returns changed contours with fresh indices. Coordinates and vectors are shape-local font units. Supports on endpoints, off quadratic controls and curve cubic controls. duplicate_extrema selects existing extrema on the specified axis and follows contour direction automatically. smart_corner sets a node radius (negative for ink traps) and edits the source contour in place. Smart Corners filters expose source node indices; other components/groups must be edited at their source.
 geometry	R	op,a?,b?,points?,t?	Pure geometry calculations, no font mutation. vector returns b-a, distance, unit vector, perpendicular and angle in degrees. curve evaluates/splits a line, quadratic or cubic Bezier at t and returns point, derivative, unit tangent and left/right control polygons.
-get_vfj_schema	R	topic?,include_examples?	Discover writable VFJ glyph JSON: complete glyph/layer hierarchy, outlines/nodes, components/transforms, anchors, guidelines/hints, groups/builders, images, paint, metadata and references. Read overview for topics, then a topic for field types, defaults, examples and native semantics. Does not require an open font. Construction summaries are NOT writable VFJ.
-set_glyph	M	glyph_name,create?,dry_run?,glyph_data,font_id?,font_name?	Replace a whole glyph with writable VFJ JSON, or create with create:true. Supports layers, outlines/nodes, components and element transforms, anchors, hints/guidelines, groups, paint and metadata; discover exact structure with get_vfj_schema. Read full get_glyph first and preserve unrelated data. Construction summaries are not VFJ. nodes_list takes precedence over nodes. dry_run validates a detached glyph without committing. Pass glyph_data as an object. Omitted fields use native defaults; this is NOT a patch. See schema overview for replacement and serialization limitations.
+get_vfj_schema	R	topic?,include_examples?,include_dependencies?	Reference for VFJ inspection or authoring; tools with self-contained argument schemas do not require this lookup. Discover writable VFJ glyph JSON: complete glyph/layer hierarchy, outlines/nodes, components/transforms, anchors, guidelines/hints, groups/builders, images, paint, metadata and references. Request a known topic directly for field types, defaults, examples and native semantics; use overview only to discover topic names. Does not require an open font. Construction summaries are NOT writable VFJ.
+edit_glyph_components	M	font_id?,font_name?,glyph_name,layer_name,dry_run?,operations	Atomically add, set_transform or remove live component elements on one existing non-Auto unlocked layer, with Undo. Preserves outlines, masks/other layers, hints, anchors, metrics and metadata. Indices are original zero-based shape indices, not component ordinals. Each existing index may occur once. Additions append in operation order. Use get_glyph detail=construction to inspect components; editable live components carry shape_index. Dry run validates all operations before any changes. Matrices are absolute [a,b,c,d,tx,ty], x'=a*x+c*y+tx; y'=b*x+d*y+ty. No Python or whole-glyph replacement needed.
+set_glyph	M	glyph_name,create?,dry_run?,glyph_data,font_id?,font_name?	Whole-glyph replacement or creation. Prefer a scoped editing tool when it supports the requested change and preserves unrelated data. Replace a whole glyph with writable VFJ JSON, or create with create:true. Supports layers, outlines/nodes, mask, bones, components and element transforms, anchors, hints/guidelines, groups, paint and metadata; discover exact structure with get_vfj_schema. When replacing an existing glyph, read full get_glyph and preserve unrelated data. Construction summaries are not VFJ. nodes_list takes precedence over nodes. dry_run validates a detached glyph without committing. Pass glyph_data as an object. Omitted fields use native defaults; this is NOT a patch. See schema overview for replacement and serialization limitations.
 get_font_metrics	R	font_id?,font_name?	Return font-level metrics for the active or requested font: UPM, ascender, descender, x-height, cap height, line gap, italic angle, weight, and width.
 set_font_metrics	M	font_id?,font_name?,ascender?,descender?,x_height?,cap_height?,line_gap?,italic_angle?,weight?,width?	Set one or more font-level metrics on the active or requested font.
 get_glyph_metrics	R	glyph_name,font_id?,font_name?	Return glyph metrics: advance width, LSB, RSB, and metrics expressions for the active or requested glyph.
@@ -83,8 +101,10 @@ set_kerning_class	M	class_name,glyph_names?,add_glyph_names?,remove_glyph_names?
 delete_kerning_class	M	class_name,font_id?,font_name?,master_name?,undo?	Delete a kerning class from a font master by class name.
 delete_all_kerning_classes	M	font_id?,font_name?,master_name?,all_masters?,undo?	Delete all kerning classes from one or more font masters.
 rename_kerning_class	M	class_name,new_name,font_id?,font_name?,master_name?,undo?	Rename a kerning class on a font master.
-list_actions	R	query?	List FontLab action ids for run_actions. Returns id (snake_case JSON key) and label (Tools > Actions menu name). Call this when the user names an action in natural language, for example query='overlap' -> remove_overlap. Then call run_actions with {"id":"remove_overlap"}.
-run_actions	M	actions,glyph_names?,layer_mode?,undo?,font_id?,font_name?	Run FontLab actions on explicit glyph names or the current glyph selection. Use list_actions to map user phrases to action ids. Action ids are snake_case. Metrics: auto_space autosets sidebearings on target glyphs; auto_kern computes/applies kerning for left/right or pairs (optional master_name, apply). Shadow and extrude accept distance (offset length), optional angle (degrees), thickness, or explicit dx/dy/thickness — example shadow: {"id":"shadow","distance":50,"thickness":10}. Example remove overlap: {"actions":[{"id":"remove_overlap"}],"glyph_names":["B"],"layer_mode":"active"}. Example auto kern: {"actions":[{"id":"auto_kern","left":"A","right":"V"}]}. Example move glyph: {"actions":[{"id":"shift","horizontal":0,"vertical":100}]}. CamelCase ids such as removeOverlap are accepted. Do not use a generic Transform action. Use this for whole-glyph actions, not partial node edits.
+list_actions	R	query?	Discover unresolved FontLab action ids for run_actions. Returns id (snake_case JSON key) and label (Tools > Actions menu name). Reuse a known id; query filters unknown names, for example overlap -> remove_overlap.
+add_serifs	M	glyph_names?,style?,output?,terminal?,variants?,length?,thickness?,base?,radius?,roundness?,root?,tip?,overrides?,restyle?,layer_mode?,dry_run?,undo?,font_id?,font_name?	Fit serifs to Latin, Cyrillic and Greek letters and figures 1, 2, 3, 4, 5 and 7 using Bones. Preview with dry_run. Returns placements, sources, limitations and skips per glyph. Applying may create reusable source glyphs.
+change_weight	M	glyph_names?,weight?,traditional_contrast?,width?,keep_width?,keep_height?,contrast?,mix?,x?,y?,layer_mode?,undo?,font_id?,font_name?	Change glyph weight in place using the Actions solver. Supply weight and/or contrast, or use x and/or y for independent stem changes. Compatible weight masters provide Axial and calibrate Bones. Otherwise the action uses Bones alone. Skips ineligible layers. Returns the same target and contour summaries as run_actions.
+run_actions	M	actions,glyph_names?,layer_mode?,undo?,font_id?,font_name?	Run FontLab actions on explicit glyph names or the current glyph selection. Actions execute in array order; a later error does not roll back earlier edits. Stroke actions operate on unlocked, simple contour elements, skipping locked/auto/instance layers and components/composites. add_stroke requires positive thickness (width alias) and accepts VFJ stroke keys; defaults are proportion 50, contrast 100, rotation 0, join miter, miter_limit 3, cap0/cap1 butt, tolerance 1, remove_overlap false. It replaces stroke parameters and preserves pen brush and fill. expand_stroke accepts optional outer_only (default false); remove_stroke only removes the pen. Results include stroke_actions:[{id,changed_shapes}]. flatten_glyph does not expand strokes. Use list_actions when the action id is unresolved. Action ids are snake_case. Metrics: auto_space autosets sidebearings on target glyphs; auto_kern computes/applies kerning for left/right or pairs (optional master_name, apply). shadow and extrude accept distance and angle (offset in degrees) or dx/dy, plus thickness and parallax (%). Shadow offers shading solid (default), fixed or halftone. Its patterns use opacity and blur (0–500 font units). With no shading specified, opacity below 100% or positive blur selects fixed. Extrude offers solid (default), edges, flat, fixed, contour (follow outlines) or halftone. light_x and light_y set light position in percent of em for flat and extrude patterns. opacity sets maximum stroke width or dot coverage. thickness sets the edge width. For fixed strokes on extrude and shadow, stroke_direction is parallel to the offset (default), perpendicular, or custom with hatch_angle in degrees. An explicit hatch_angle alone retains the custom angle. To blur the glyph itself, use gaussian_blur with shading fixed (strokes at hatch_angle, default) or halftone, radius (0–500 font units) and opacity. All three effects use opacity (0% clear, 100% fully opaque) and frequency (1–300 strokes or dots per em). Halftone uses dot_shape round (default) or square and hatch_angle for grid rotation. For oblique use slant in degrees, scale in percent and bones true for Bones or false for Classic (default). For example, {"id":"shadow","distance":50,"thickness":10,"opacity":50,"blur":25,"hatch_angle":45,"frequency":48}. Example remove overlap: {"actions":[{"id":"remove_overlap"}],"glyph_names":["B"],"layer_mode":"active"}. Example auto kern: {"actions":[{"id":"auto_kern","left":"A","right":"V"}]}. Example move glyph: {"actions":[{"id":"shift","horizontal":0,"vertical":100}]}. CamelCase ids such as removeOverlap are accepted. Do not use a generic Transform action. Use this for whole-glyph actions, not partial node edits.
 set_notepad_content	M	text?,document?	Replace the active font's Notepad content directly, without Python. Supply exactly one of text (plain text, default size) or document (styled Notepad version-1 object with spans containing text and attrs, plus optional vertical and orientation). Creates one Notepad undo operation and marks the font modified; does not save the font, open the panel, or render a hidden panel. Returns success after applying content, not after proof rendering. Maximum serialized document size: 1 MiB.
 run_python	M	code	Run Python code in FontLab's main Python environment. Notepad content is available via fontlab.MainWindow().notepadDocument() and setNotepadDocument(json): read/write the active font's styled JSON document without opening the panel. The setter returns an empty string on success or an error message. Executed code may import fontpr (alias: mcp_tools) to call the same MCP tools programmatically, except run_python itself. Use only when other MCP tools cannot answer the request; for glyph facts such as contour_count, use list_glyphs fact filters instead.
 get_python_output	R	lines?	Return recent Python stdout/stderr captured by the MCP server.
@@ -636,7 +656,7 @@ m:copyFrom	copyFrom(fgFont sourceFont) - copy all data and glyphs from source fo
 m:createGlyph	fgGlyph createGlyph('name'[, int unicode[, bool clearExisting = false]])
 m:dropHintingTables	dropHintingTables()
 m:dropLayoutTables	dropLayoutTables()
-m:fixOrdering	bool fixOrdering(float upm[, sortMethod='sortUnicode']) - sort glyphs by selected method. Methods are 'sortNone', 'sortName', 'sortUnicode', 'sortIndex', 'sortIndexReverse'
+m:fixOrdering	bool fixOrdering(float upm[, sort='unicode']) - prepare order for export. May create .notdef and move special glyphs to the front. 'name' and 'unicode' sort the rest. 'none', 'index', and 'indexreverse' keep their order.
 m:hasColors	bool hasColors()
 m:hasPictures	bool hasPictures()
 m:has_key	bool has_key('name') - return true if font contains glyph with name 'name'
@@ -647,7 +667,7 @@ m:rebuildMaps	rebuildMaps() - force clear and rebuild all font internal caches
 m:removeGlyph	bool/Nothing removeGlyph('name'/unicode) - remove glyph selected by 'name' or unicode (int)
 m:save	save('path/filename'[, bool save_vfb=false]) - save font in UFO or VFB format
 m:scale	scale(float) - scale font UPM
-m:sortGlyphs	sortGlyphs(sortMethod) - sort glyphs. sortMethod: 'sortNone'/'sortName'/'sortUnicode'/'sortIndex'/'sortIndexReverse'
+m:sortGlyphs	sortGlyphs(sort) - reorder stored glyphs by 'name', 'unicode', or 'indexreverse'. 'none' and 'index' keep the current order.
 m:update	update() - force rebuild font chaches and request font update
 m:values	[fgGlyph] values() - returns list of font's fgGlyph
 
@@ -725,6 +745,7 @@ m:insert	insert(position, item) - insert item into list at specified position
 [class:fgGlyph]
 t:Glyph representation Constructors: fgGlyph() - default fgGlyph(fgGlyph) - copy fgGlyph('name') - create by name
 p:activeLayer,anchors,bodyLayer,bodyLayerStrict,box,carets,components,dict,fbox,fontgate.fgGlyph.activeLayer,fontgate.fgGlyph.anchors,fontgate.fgGlyph.bodyLayer,fontgate.fgGlyph.bodyLayerStrict,fontgate.fgGlyph.box,fontgate.fgGlyph.carets,fontgate.fgGlyph.components,fontgate.fgGlyph.dict,fontgate.fgGlyph.fbox,fontgate.fgGlyph.guides,fontgate.fgGlyph.height,fontgate.fgGlyph.hints,fontgate.fgGlyph.id,fontgate.fgGlyph.image,fontgate.fgGlyph.index,fontgate.fgGlyph.kerningLeft,fontgate.fgGlyph.kerningRight,fontgate.fgGlyph.layer,fontgate.fgGlyph.layerName,fontgate.fgGlyph.layers,fontgate.fgGlyph.lib,fontgate.fgGlyph.mark,fontgate.fgGlyph.mask,fontgate.fgGlyph.metrics,fontgate.fgGlyph.name,fontgate.fgGlyph.note,fontgate.fgGlyph.otInfo,fontgate.fgGlyph.parent,fontgate.fgGlyph.unicode,fontgate.fgGlyph.unicodes,fontgate.fgGlyph.vsb,fontgate.fgGlyph.width,guides,height,hints,id,image,index,kerningLeft,kerningRight,layer,layerName,layers,leftMargin,lib,mark,mask,metrics,name,note,otInfo,parent,rightMargin,unicode,unicodes,vsb,width
+p:index	read	Glyph index in the font's stored order.
 m:__init__	x.__init__(...) initializes x; see help(type(x)) for signature
 m:addUnicode	addUnicode(unicode) - add unicode to glyph
 m:append	append(fgGlyph[, mtx=fgMatrix()]) - append contours of source glyph to current glyph
@@ -1429,15 +1450,17 @@ m:value	value(...)
 
 [class:fgSymbol]
 t:fgSymbol representation Constructors: fgSymbol() - default fgSymbol(fgSymbol) - copy fgSymbol(unicode) fgSymbol('name') fgSymbol(id, fgFont) fgSymbol(glyph_id, package_id) fgSymbol(unicode, 'name', id)
-p:cr,empty,fontlab.fgSymbol.cr,fontlab.fgSymbol.empty,fontlab.fgSymbol.glyphIndex,fontlab.fgSymbol.hasName,fontlab.fgSymbol.hasUnicode,fontlab.fgSymbol.id,fontlab.fgSymbol.layerName,fontlab.fgSymbol.ligatureIndex,fontlab.fgSymbol.name,fontlab.fgSymbol.pid,fontlab.fgSymbol.space,fontlab.fgSymbol.unicode,fontlab.fgSymbol.unicodeEnsure,glyphIndex,hasName,hasUnicode,id,layerName,ligatureIndex,name,pid,space,unicode,unicodeEnsure
+p:cr,empty,fontlab.fgSymbol.cr,fontlab.fgSymbol.empty,fontlab.fgSymbol.glyphIndex,fontlab.fgSymbol.hasName,fontlab.fgSymbol.hasUnicode,fontlab.fgSymbol.id,fontlab.fgSymbol.layerName,fontlab.fgSymbol.ligatureIndex,fontlab.fgSymbol.name,fontlab.fgSymbol.pid,fontlab.fgSymbol.space,fontlab.fgSymbol.unicode,fontlab.fgSymbol.unicodeEnsure,glyphIndex,hasLocation,hasName,hasUnicode,id,layerName,ligatureIndex,location,name,pid,space,unicode,unicodeEnsure
 p:cr	read	bool
 p:empty	read	bool
 p:glyphIndex	read	int
+p:hasLocation	read	bool
 p:hasName	read	bool
 p:hasUnicode	read	bool
 p:id	read/write	unsigned long
 p:layerName	read/write	string
 p:ligatureIndex	read	int
+p:location	read	flLocation
 p:name	read	QString
 p:pid	read/write	unsigned long
 p:space	read	bool
@@ -1447,6 +1470,7 @@ m:__init__	x.__init__(...) initializes x; see help(type(x)) for signature
 m:clear	clear()
 m:clearData	clearData(DataCode)
 m:clearID	clearID()
+m:clearPresentationOverride	clearPresentationOverride()
 m:compare	bool compare(fgSymbol)
 m:computeID	bool computeID(fgFont)
 m:containsData	bool containsData(DataCode)
@@ -1454,6 +1478,8 @@ m:data	QVariant data(DataCode)
 m:glyph	fgGlyph glyph(fgFont, bool setId)
 m:init	init()
 m:setData	setData(DataCode, QVariant d)
+m:setLayerOverride	setLayerOverride(string)
+m:setLocation	setLocation(flLocation)
 m:setSterile	setSterile()
 
 [class:fgSymbolList]
@@ -1718,7 +1744,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -1823,7 +1849,7 @@ m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
 m:restoreCoordinates	restoreCoordinates()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:rotateBy	rotateBy(valueDegree[, QPointF origin=(0, 0)])
 m:round	round() - Round the node's coordinate
 m:scaleBy	scaleBy(valueXY | (valueX, valueY)[, QPointF origin=(0, 0)])
@@ -1897,7 +1923,7 @@ m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
 m:removed	removed()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -1949,7 +1975,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -1959,11 +1985,12 @@ m:update	update()
 
 [class:flAxis]
 t:flAxis representation Constructors: flAxis() - default flAxis(string name) flAxis(string name, string tag, string short_name)
-p:default,designDef,designMax,designMin,fontlab.flAxis.default,fontlab.flAxis.designDef,fontlab.flAxis.designMax,fontlab.flAxis.designMin,fontlab.flAxis.hidden,fontlab.flAxis.map,fontlab.flAxis.maximum,fontlab.flAxis.minimal,fontlab.flAxis.name,fontlab.flAxis.playRange,fontlab.flAxis.shortName,fontlab.flAxis.tag,hidden,map,maximum,minimal,name,playRange,shortName,tag
+p:default,designDef,designMax,designMin,extrapolate,fontlab.flAxis.default,fontlab.flAxis.designDef,fontlab.flAxis.designMax,fontlab.flAxis.designMin,fontlab.flAxis.hidden,fontlab.flAxis.map,fontlab.flAxis.maximum,fontlab.flAxis.minimal,fontlab.flAxis.name,fontlab.flAxis.playRange,fontlab.flAxis.shortName,fontlab.flAxis.tag,hidden,map,maximum,minimal,name,playRange,shortName,tag
 p:default	read/write	double
 p:designDef	read/write	double
 p:designMax	read/write	double
 p:designMin	read/write	double
+p:extrapolate	read/write	bool
 p:hidden	read/write	bool
 p:map	read/write	QMap<double,double>
 p:maximum	read/write	double
@@ -2040,7 +2067,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -2208,7 +2235,7 @@ m:removeTextBlock	removeTextBlock(flTextBlock)
 m:removedFromCanvas	removedFromCanvas()
 m:removedFromWorkspace	removedFromWorkspace(flWorkspace)
 m:resetHighlight	resetHighlight()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:scale	double scale()
 m:scaled	double scaled(double d)
 m:select	select()
@@ -2404,7 +2431,7 @@ m:removeNodesBetween	removeNodesBetween(flNode prev, flNode next)
 m:removeOne	removeOne(flNode)
 m:removeProperty	removeProperty('key')
 m:replace	replace(flNode old_node, flNode new_node)
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:reverse	reverse() - Reverse the direction of the contour
 m:secondDerivative	QPointF secondDerivative(float)
 m:segment	CurveEx/Nothing segment(float t)
@@ -2494,7 +2521,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setExT	setExT(double ex_t)
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
@@ -2548,7 +2575,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -2613,7 +2640,7 @@ m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
 m:resetReady	resetReady()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -2737,7 +2764,7 @@ m:removeLayer	void removeLayer(flLayer)
 m:removeProperty	removeProperty('key')
 m:resetInkBox	resetInkBox()
 m:resetTransformationData	resetTransformationData()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setAllShapesSelected	setAllShapesSelected(bool)
 m:setFlag	setFlag(uint f [, bool value])
 m:setLSB	bool setLSB(double v, bool move_guidelines, QTransform tr)
@@ -2761,7 +2788,8 @@ m:virtualTags	QSet<QString>/Nothing virtualTags()
 
 [class:flGlyphInfo]
 t:flGlyphInfo representation Constructors: flGlyphInfo() flGlyphInfo(flObject) flGlyphInfo(flGlyphInfo) flGlyphInfo(flGlyph, QTransform) flGlyphInfo(fgSymbol, fgGlyph, fgFont)
-p:bodyRectOnCanvas,boundingBox,brectOnCanvas,changedRect,dist,fontSize,fontlab.flGlyphInfo.bodyRectOnCanvas,fontlab.flGlyphInfo.boundingBox,fontlab.flGlyphInfo.brectOnCanvas,fontlab.flGlyphInfo.changedRect,fontlab.flGlyphInfo.dist,fontlab.flGlyphInfo.fontSize,fontlab.flGlyphInfo.glyph,fontlab.flGlyphInfo.glyphRectCanvas,fontlab.flGlyphInfo.hasChanges,fontlab.flGlyphInfo.hasHistoryStates,fontlab.flGlyphInfo.id,fontlab.flGlyphInfo.isActive,fontlab.flGlyphInfo.isChanged,fontlab.flGlyphInfo.isNull,fontlab.flGlyphInfo.isNullGlyph,fontlab.flGlyphInfo.isPresent,fontlab.flGlyphInfo.isReleased,fontlab.flGlyphInfo.isSelected,fontlab.flGlyphInfo.isValid,fontlab.flGlyphInfo.leftOffset,fontlab.flGlyphInfo.metricsRectOnCanvas,fontlab.flGlyphInfo.name,fontlab.flGlyphInfo.refCnt,fontlab.flGlyphInfo.rightOffset,fontlab.flGlyphInfo.shapesBoundingBoxOnCanvas,fontlab.flGlyphInfo.state,fontlab.flGlyphInfo.symbol,fontlab.flGlyphInfo.textBlock,fontlab.flGlyphInfo.transform,fontlab.flGlyphInfo.type,glyph,glyphRectCanvas,hasChanges,hasHistoryStates,id,isActive,isChanged,isNull,isNullGlyph,isPresent,isReleased,isSelected,isValid,leftOffset,metricsRectOnCanvas,name,refCnt,rightOffset,shapesBoundingBoxOnCanvas,state,symbol,textBlock,transform,type
+p:activeLayer,bodyRectOnCanvas,boundingBox,brectOnCanvas,changedRect,dist,fontSize,fontlab.flGlyphInfo.bodyRectOnCanvas,fontlab.flGlyphInfo.boundingBox,fontlab.flGlyphInfo.brectOnCanvas,fontlab.flGlyphInfo.changedRect,fontlab.flGlyphInfo.dist,fontlab.flGlyphInfo.fontSize,fontlab.flGlyphInfo.glyph,fontlab.flGlyphInfo.glyphRectCanvas,fontlab.flGlyphInfo.hasChanges,fontlab.flGlyphInfo.hasHistoryStates,fontlab.flGlyphInfo.id,fontlab.flGlyphInfo.isActive,fontlab.flGlyphInfo.isChanged,fontlab.flGlyphInfo.isNull,fontlab.flGlyphInfo.isNullGlyph,fontlab.flGlyphInfo.isPresent,fontlab.flGlyphInfo.isReleased,fontlab.flGlyphInfo.isSelected,fontlab.flGlyphInfo.isValid,fontlab.flGlyphInfo.leftOffset,fontlab.flGlyphInfo.metricsRectOnCanvas,fontlab.flGlyphInfo.name,fontlab.flGlyphInfo.refCnt,fontlab.flGlyphInfo.rightOffset,fontlab.flGlyphInfo.shapesBoundingBoxOnCanvas,fontlab.flGlyphInfo.state,fontlab.flGlyphInfo.symbol,fontlab.flGlyphInfo.textBlock,fontlab.flGlyphInfo.transform,fontlab.flGlyphInfo.type,glyph,glyphRectCanvas,hasChanges,hasHistoryStates,hasPresentationOverride,id,isActive,isChanged,isEditable,isNull,isNullGlyph,isPresent,isReleased,isSelected,isValid,leftOffset,metricsRectOnCanvas,name,refCnt,rightOffset,shapesBoundingBoxOnCanvas,state,symbol,textBlock,transform,type
+p:activeLayer	read	flLayer
 p:bodyRectOnCanvas	read	QRectF
 p:boundingBox	read	QRectF
 p:brectOnCanvas	read	QRectF
@@ -2772,9 +2800,11 @@ p:glyph	read	flGlyph
 p:glyphRectCanvas	read	QRectF
 p:hasChanges	read	bool
 p:hasHistoryStates	read	bool
+p:hasPresentationOverride	read	bool
 p:id	read	object id
 p:isActive	read	bool
 p:isChanged	read	bool
+p:isEditable	read	bool
 p:isNull	read	bool
 p:isNullGlyph	read	bool
 p:isPresent	read	bool
@@ -2804,6 +2834,7 @@ m:checkInitHistoryState	checkInitHistoryState(uint history_ix)
 m:clearAboveHistory	clearAboveHistory(uint history_ix)
 m:clearFlag	clearFlag(uint f)
 m:clearFlags	clearFlags()
+m:clearPresentationOverride	bool clearPresentationOverride()
 m:clone	Clone the object
 m:createBoundingBox	createBoundingBox()
 m:currentHistoryState	currentHistoryIx()
@@ -2826,7 +2857,8 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
+m:setActiveLayer	bool setActiveLayer(flLayer)
 m:setBoundAscender	setBoundAscender(double)
 m:setBoundDescender	setBoundDescender(double)
 m:setBoundLeft	setBoundLeft(double)
@@ -2834,6 +2866,7 @@ m:setBoundRight	setBoundRight(double)
 m:setFlag	setFlag(uint f [, bool value])
 m:setGlyphScale	setGlyphScale(double, double)
 m:setKerningOffset	setKerningOffset(double offs)
+m:setLocation	bool setLocation(flLocation)
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
 m:setPropertyInt	setPropertyInt('key', value) - set int object property by 'key'
@@ -2882,7 +2915,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -2977,7 +3010,7 @@ m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
 m:reset	reset()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -3193,11 +3226,12 @@ m:shapeBuilders	list(flObject) shapeBuilders()
 
 [class:flLayer]
 t:flLayer representation Constructors: flLayer() flLayer(flObject) flLayer(flGlyph) flLayer('title')
-p:advanceHeight,advanceWidth,anchors,autoLayer,boundingBox,components,componentsCount,compoundReleaseSelected,counterAnchors,fontlab.flLayer.advanceHeight,fontlab.flLayer.advanceWidth,fontlab.flLayer.anchors,fontlab.flLayer.autoLayer,fontlab.flLayer.boundingBox,fontlab.flLayer.components,fontlab.flLayer.componentsCount,fontlab.flLayer.compoundReleaseSelected,fontlab.flLayer.counterAnchors,fontlab.flLayer.glyph,fontlab.flLayer.guidelines,fontlab.flLayer.hasAdvanceHeight,fontlab.flLayer.hasAdvanceWidth,fontlab.flLayer.hasBody,fontlab.flLayer.hasChanges,fontlab.flLayer.hasComponents,fontlab.flLayer.hasComposites,fontlab.flLayer.hasGuides,fontlab.flLayer.hasHints,fontlab.flLayer.hasHistoryStates,fontlab.flLayer.hasNote,fontlab.flLayer.hasTTData,fontlab.flLayer.hasTTH,fontlab.flLayer.haveActiveComposite,fontlab.flLayer.id,fontlab.flLayer.isActive,fontlab.flLayer.isAllSelected,fontlab.flLayer.isBodyLayer,fontlab.flLayer.isChanged,fontlab.flLayer.isImg,fontlab.flLayer.isImgLayer,fontlab.flLayer.isLocked,fontlab.flLayer.isLockedI,fontlab.flLayer.isMask,fontlab.flLayer.isMaskLayer,fontlab.flLayer.isMasterLayer,fontlab.flLayer.isNull,fontlab.flLayer.isPresent,fontlab.flLayer.isReleased,fontlab.flLayer.isService,fontlab.flLayer.isServiceMA,fontlab.flLayer.isValid,fontlab.flLayer.isVisible,fontlab.flLayer.isVisibleA,fontlab.flLayer.isWireframe,fontlab.flLayer.mark,fontlab.flLayer.metricsLeft,fontlab.flLayer.metricsRight,fontlab.flLayer.metricsWidth,fontlab.flLayer.name,fontlab.flLayer.note,fontlab.flLayer.opacity,fontlab.flLayer.recipe,fontlab.flLayer.refCnt,fontlab.flLayer.shapes,fontlab.flLayer.shapesCount,fontlab.flLayer.transform,fontlab.flLayer.ttData,fontlab.flLayer.tthProgram,fontlab.flLayer.type,fontlab.flLayer.wireframeColor,glyph,guidelines,hasAdvanceHeight,hasAdvanceWidth,hasBody,hasChanges,hasComponents,hasComposites,hasGuides,hasHints,hasHistoryStates,hasNote,hasTTData,hasTTH,haveActiveComposite,id,isActive,isAllSelected,isBodyLayer,isChanged,isImg,isImgLayer,isLocked,isLockedI,isMask,isMaskLayer,isMasterLayer,isNull,isPresent,isReleased,isService,isServiceMA,isValid,isVisible,isVisibleA,isWireframe,lib,mark,metricsLeft,metricsRight,metricsWidth,name,note,opacity,propertiesProcessor,recipe,refCnt,shapes,shapesCount,transform,ttData,tthProgram,type,wireframeColor
+p:advanceHeight,advanceWidth,anchors,autoLayer,bones,boundingBox,components,componentsCount,compoundReleaseSelected,counterAnchors,fontlab.flLayer.advanceHeight,fontlab.flLayer.advanceWidth,fontlab.flLayer.anchors,fontlab.flLayer.autoLayer,fontlab.flLayer.boundingBox,fontlab.flLayer.components,fontlab.flLayer.componentsCount,fontlab.flLayer.compoundReleaseSelected,fontlab.flLayer.counterAnchors,fontlab.flLayer.glyph,fontlab.flLayer.guidelines,fontlab.flLayer.hasAdvanceHeight,fontlab.flLayer.hasAdvanceWidth,fontlab.flLayer.hasBody,fontlab.flLayer.hasChanges,fontlab.flLayer.hasComponents,fontlab.flLayer.hasComposites,fontlab.flLayer.hasGuides,fontlab.flLayer.hasHints,fontlab.flLayer.hasHistoryStates,fontlab.flLayer.hasNote,fontlab.flLayer.hasTTData,fontlab.flLayer.hasTTH,fontlab.flLayer.haveActiveComposite,fontlab.flLayer.id,fontlab.flLayer.isActive,fontlab.flLayer.isAllSelected,fontlab.flLayer.isBodyLayer,fontlab.flLayer.isChanged,fontlab.flLayer.isImg,fontlab.flLayer.isImgLayer,fontlab.flLayer.isLocked,fontlab.flLayer.isLockedI,fontlab.flLayer.isMask,fontlab.flLayer.isMaskLayer,fontlab.flLayer.isMasterLayer,fontlab.flLayer.isNull,fontlab.flLayer.isPresent,fontlab.flLayer.isReleased,fontlab.flLayer.isService,fontlab.flLayer.isServiceMA,fontlab.flLayer.isValid,fontlab.flLayer.isVisible,fontlab.flLayer.isVisibleA,fontlab.flLayer.isWireframe,fontlab.flLayer.mark,fontlab.flLayer.metricsLeft,fontlab.flLayer.metricsRight,fontlab.flLayer.metricsWidth,fontlab.flLayer.name,fontlab.flLayer.note,fontlab.flLayer.opacity,fontlab.flLayer.recipe,fontlab.flLayer.refCnt,fontlab.flLayer.shapes,fontlab.flLayer.shapesCount,fontlab.flLayer.transform,fontlab.flLayer.ttData,fontlab.flLayer.tthProgram,fontlab.flLayer.type,fontlab.flLayer.wireframeColor,glyph,guidelines,hasAdvanceHeight,hasAdvanceWidth,hasBody,hasBones,hasChanges,hasComponents,hasComposites,hasEmbeddedMask,hasGuides,hasHints,hasHistoryStates,hasLegacyMask,hasMask,hasNote,hasTTData,hasTTH,haveActiveComposite,id,isActive,isAllSelected,isBodyLayer,isChanged,isGeometryView,isImg,isImgLayer,isLocked,isLockedI,isMask,isMaskLayer,isMasterLayer,isNull,isPresent,isReleased,isService,isServiceMA,isValid,isVisible,isVisibleA,isWireframe,lib,mark,mask,metricsLeft,metricsRight,metricsWidth,name,note,opacity,ownerLayer,propertiesProcessor,recipe,refCnt,shapes,shapesCount,transform,ttData,tthProgram,type,wireframeColor
 p:advanceHeight	read/write	double
 p:advanceWidth	read/write	double
 p:anchors	read	list(flPinPoint) anchors()
 p:autoLayer	read/write	bool
+p:bones	read/write	flLayerBones Skeleton geometry and metadata
 p:boundingBox	read	QRectF boundingBox()
 p:components	read/write	list(name, transform)
 p:componentsCount	read	int componentsCount()
@@ -3208,12 +3242,16 @@ p:guidelines	read	list(flGuideLine) guidelines()
 p:hasAdvanceHeight	read	bool hasAdvanceHeight()
 p:hasAdvanceWidth	read	bool hasAdvanceWidth()
 p:hasBody	read	bool hasBody()
+p:hasBones	read	bool
 p:hasChanges	read	bool
 p:hasComponents	read	bool hasComponents()
 p:hasComposites	read	bool hasComposites()
+p:hasEmbeddedMask	read	bool
 p:hasGuides	read	bool hasGuides()
 p:hasHints	read	bool hasHints()
 p:hasHistoryStates	read	bool
+p:hasLegacyMask	read	bool
+p:hasMask	read	bool
 p:hasNote	read	bool hasNote()
 p:hasTTData	read	bool hasTTData()
 p:hasTTH	read	bool hasTTH()
@@ -3223,6 +3261,7 @@ p:isActive	read	bool isActive()
 p:isAllSelected	read/write	bool
 p:isBodyLayer	read	bool isBodyLayer()
 p:isChanged	read	bool
+p:isGeometryView	read	bool
 p:isImg	read	bool isImg()
 p:isImgLayer	read	bool isImgLayer()
 p:isLocked	read/write	bool
@@ -3240,12 +3279,14 @@ p:isVisibleA	read	bool isVisibleA()
 p:isWireframe	read/write	bool
 p:lib	read/write	dict(name, QVariant)
 p:mark	read/write	double
+p:mask	read/write	list(flShape) Local mask artwork
 p:metricsLeft	read/write	QString
 p:metricsRight	read/write	QString
 p:metricsWidth	read/write	QString
 p:name	read/write	object name
 p:note	read/write	QString
 p:opacity	read/write	double
+p:ownerLayer	read	flLayer
 p:propertiesProcessor	read	flPropertiesProcessor propertiesProcessor()
 p:recipe	read/write	QString
 p:refCnt	read	object references count
@@ -3280,9 +3321,11 @@ m:cleanEmptyShapes	cleanEmptyShapes()
 m:clearAboveHistory	clearAboveHistory(uint history_ix)
 m:clearAnchors	clearAnchors()
 m:clearAudit	void clearAudit()
+m:clearBones	Clear skeleton geometry and metadata.
 m:clearComponents	clearComponents()
 m:clearFlag	clearFlag(uint f)
 m:clearFlags	clearFlags()
+m:clearMask	Clear the associated mask.
 m:clone	Clone the object
 m:cloneCustom	(flLayer, list(flObject)) cloneCustom(uint)
 m:compare	bool compare(flLayer layer, double error)
@@ -3290,6 +3333,7 @@ m:compoundMakeSelected	bool compoundMakeSelected(bool set_active, bool process_a
 m:compoundMakeSelectedToShapes	bool compoundMakeSelectedToShapes([bool set_active =true])
 m:contourRect	QRectF contourRect()
 m:createAnchor	flPinPoint createAnchor(string name, QPointF p, int location)
+m:createBones	bool createBones() - Recover and replace layer.bones from the outline. Failure leaves existing bones unchanged.
 m:currentHistoryState	currentHistoryIx()
 m:deactivateAllShapes	deactivateAllShapes()
 m:fillFgAnchors	fillFgAnchors(fgLayer)
@@ -3302,6 +3346,7 @@ m:flag	flag(uint f)
 m:getActiveComposite	flShape/Nothing getActiveComposite()
 m:getActiveShape	(flShape, QTransform)/Nothing getActiveShape([bool = true])
 m:getAuditInfo	list(flAuditInfo) getAuditInfo()
+m:getBonesLayer	flLayer getBonesLayer(bool create)
 m:getContours	list(flContour) getContours()
 m:getImgLayer	flLayer getImgLayer(bool create)
 m:getMaskLayer	flLayer getMaskLayer(bool create)
@@ -3354,7 +3399,7 @@ m:resetMetricsLeft	resetMetricsLeft()
 m:resetMetricsRight	resetMetricsRight()
 m:resetMetricsWidth	resetMetricsWidth()
 m:resetTransformationData	resetTransformationData()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:selectAll	selectAll()
 m:sendToBack	bool sendToBack(flShape)
 m:sendToFront	bool sendToFront(flShape)
@@ -3390,6 +3435,13 @@ t:Data wrapper
 m:__init__	x.__init__(...) initializes x; see help(type(x)) for signature
 m:asDict	represent object as dictionary
 m:asTuple	represent object as tuple
+
+[class:flLayerBones]
+p:metadata,shapes
+p:metadata	read/write	dict Recovery settings for the skeleton.
+p:shapes	read/write	list(flShape) Centerline shapes.
+m:asDict	asDict() -> dict
+m:asTuple	asTuple() -> (shapes, metadata)
 
 [class:flLayerInfo]
 t:flLayerInfo representation Constructors: flLayerInfo() flLayerInfo(flObject) flLayerInfo(flLayerInfo) flLayerInfo(flLayer, QTransform) flLayerInfo(flLayer, flObject glyph_info, QTransform)
@@ -3439,7 +3491,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -3499,7 +3551,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setMarkerFlag	setMarkerFlag(uint role, uint markerFlags)
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
@@ -3539,8 +3591,10 @@ s:copyToClipboard	copyToClipboard(objId package_id, QList<flObject> objects)
 s:countGlyphsInData	int countGlyphsInData(QByteArray *data)
 s:createObject	flObject/Nothing createObject(int);
 s:getClipboardData	QByteArray getClipboardData(objId package_id, double upm, QList<flObject>)
-s:getObjectsFromClipboard	flObjects/Nothing getObjectsFromClipboard()
-s:getObjectsFromData	flObjects/Nothing getObjectsFromData(QByteArray *data)
+s:getClipboardDataJson	QByteArray getClipboardDataJson(objId package_id, double upm, QList<flObject>)
+s:getObjectsFromClipboard	list(flObject)/Nothing getObjectsFromClipboard()
+s:getObjectsFromData	list(flObject)/Nothing getObjectsFromData(QByteArray *data)
+s:getObjectsFromJsonData	list(flObject)/Nothing getObjectsFromJsonData(QByteArray/bytes/bytearray/str data)
 s:haveObject	bool haveObject(uint);
 s:instanceType	int instanceType();
 m:__init__	x.__init__(...) initializes x; see help(type(x)) for signature
@@ -3566,7 +3620,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -3686,7 +3740,7 @@ m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
 m:restoreCoordinates	restoreCoordinates()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:rotateBy	rotateBy(valueDegree[, QPointF origin=(0, 0)])
 m:round	round() - Round the node's coordinate
 m:scaleBy	scaleBy(valueXY | (valueX, valueY)[, QPointF origin=(0, 0)])
@@ -3764,7 +3818,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setGlyphPoint	setGlyphPoint(QPointF)
 m:setGlyphPointX	setGlyphPointX(double x)
@@ -3819,7 +3873,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -3829,7 +3883,7 @@ m:update	update()
 
 [class:flPackage]
 t:flPackage representation Constructors: flPackage() flPackage(flObject) flPackage(fgFont)
-p:allGuidelines,ascender_value,axes,bold,capsHeight_value,caretOffset_value,cornerTension_value,counterAnchors,counterGuides,currentSearch,curveTension,curveTension_value,defaultMaster,descender_value,elidedName,family_zonesB,family_zonesT,ffn,fgId,fgPackage,fileName,fontLayerOrder,fontlab.flPackage.allGuidelines,fontlab.flPackage.ascender_value,fontlab.flPackage.axes,fontlab.flPackage.bold,fontlab.flPackage.capsHeight_value,fontlab.flPackage.caretOffset_value,fontlab.flPackage.cornerTension_value,fontlab.flPackage.counterAnchors,fontlab.flPackage.counterGuides,fontlab.flPackage.currentSearch,fontlab.flPackage.curveTension,fontlab.flPackage.curveTension_value,fontlab.flPackage.defaultMaster,fontlab.flPackage.descender_value,fontlab.flPackage.elidedName,fontlab.flPackage.family_zonesB,fontlab.flPackage.family_zonesT,fontlab.flPackage.ffn,fontlab.flPackage.fgId,fontlab.flPackage.fgPackage,fontlab.flPackage.fileName,fontlab.flPackage.fontLayerOrder,fontlab.flPackage.glyphsCount,fontlab.flPackage.guidelines,fontlab.flPackage.guidelinesHost,fontlab.flPackage.hasChanges,fontlab.flPackage.hasHistoryStates,fontlab.flPackage.hasWeightAxis,fontlab.flPackage.hasWidthAxis,fontlab.flPackage.hinting,fontlab.flPackage.id,fontlab.flPackage.info,fontlab.flPackage.inktrapLen_value,fontlab.flPackage.instanceAttributes,fontlab.flPackage.instances,fontlab.flPackage.interpolationCheckGeometry,fontlab.flPackage.interpolationExtrapolate,fontlab.flPackage.interpolationFlags,fontlab.flPackage.interpolationMutatorMath,fontlab.flPackage.interpolationSortContours,fontlab.flPackage.isChanged,fontlab.flPackage.isKey,fontlab.flPackage.isMaster,fontlab.flPackage.isNull,fontlab.flPackage.isPresent,fontlab.flPackage.isReleased,fontlab.flPackage.isValid,fontlab.flPackage.italic,fontlab.flPackage.italicAngle_value,fontlab.flPackage.keepShapeData,fontlab.flPackage.lineGap_value,fontlab.flPackage.mask,fontlab.flPackage.master,fontlab.flPackage.masters,fontlab.flPackage.mastersCount,fontlab.flPackage.measurement_value,fontlab.flPackage.monospaced,fontlab.flPackage.name,fontlab.flPackage.note,fontlab.flPackage.other,fontlab.flPackage.panose,fontlab.flPackage.path,fontlab.flPackage.ps_stemsH,fontlab.flPackage.ps_stemsV,fontlab.flPackage.ps_zonesB,fontlab.flPackage.ps_zonesT,fontlab.flPackage.psn,fontlab.flPackage.refCnt,fontlab.flPackage.safeBottom_value,fontlab.flPackage.safeTop_value,fontlab.flPackage.sampleString,fontlab.flPackage.sgn,fontlab.flPackage.slantTransform,fontlab.flPackage.slope,fontlab.flPackage.smartCornerParameters,fontlab.flPackage.stateObject,fontlab.flPackage.tfn,fontlab.flPackage.tsn,fontlab.flPackage.tt_stemsH,fontlab.flPackage.tt_stemsV,fontlab.flPackage.tt_zonesB,fontlab.flPackage.tt_zonesT,fontlab.flPackage.type,fontlab.flPackage.underlinePosition_value,fontlab.flPackage.underlineThickness_value,fontlab.flPackage.upm,fontlab.flPackage.variables,fontlab.flPackage.variationPackages,fontlab.flPackage.versionMajor,fontlab.flPackage.versionMinor,fontlab.flPackage.weight,fontlab.flPackage.weight_value,fontlab.flPackage.width,fontlab.flPackage.width_value,fontlab.flPackage.xHeight_value,glyphsCount,guidelines,guidelinesHost,hasChanges,hasHistoryStates,hasWeightAxis,hasWidthAxis,hinting,id,info,inktrapLen_value,instanceAttributes,instances,interpolationCheckGeometry,interpolationExtrapolate,interpolationFlags,interpolationMutatorMath,interpolationSortContours,isChanged,isKey,isMaster,isNull,isPresent,isReleased,isValid,italic,italicAngle_value,keepShapeData,lineGap_value,mask,master,masterLib,masters,mastersCount,measurement_value,monospaced,name,note,other,packageLib,panose,path,propertiesProcessor,ps_stemsH,ps_stemsV,ps_zonesB,ps_zonesT,psn,refCnt,safeBottom_value,safeTop_value,sampleString,sgn,slantTransform,slope,smartCornerParameters,stateObject,tfn,tsn,tt_stemsH,tt_stemsV,tt_zonesB,tt_zonesT,type,underlinePosition_value,underlineThickness_value,upm,variables,variationPackages,versionMajor,versionMinor,weight,weight_value,width,width_value,xHeight_value
+p:allGuidelines,ascender_value,axes,bold,capsHeight_value,caretOffset_value,cornerTension_value,counterAnchors,counterGuides,currentSearch,curveTension,curveTension_value,defaultMaster,descender_value,elidedName,family_zonesB,family_zonesT,ffn,fgId,fgPackage,fileName,fileTags,fontLayerOrder,fontlab.flPackage.allGuidelines,fontlab.flPackage.ascender_value,fontlab.flPackage.axes,fontlab.flPackage.bold,fontlab.flPackage.capsHeight_value,fontlab.flPackage.caretOffset_value,fontlab.flPackage.cornerTension_value,fontlab.flPackage.counterAnchors,fontlab.flPackage.counterGuides,fontlab.flPackage.currentSearch,fontlab.flPackage.curveTension,fontlab.flPackage.curveTension_value,fontlab.flPackage.defaultMaster,fontlab.flPackage.descender_value,fontlab.flPackage.elidedName,fontlab.flPackage.family_zonesB,fontlab.flPackage.family_zonesT,fontlab.flPackage.ffn,fontlab.flPackage.fgId,fontlab.flPackage.fgPackage,fontlab.flPackage.fileName,fontlab.flPackage.fontLayerOrder,fontlab.flPackage.glyphsCount,fontlab.flPackage.guidelines,fontlab.flPackage.guidelinesHost,fontlab.flPackage.hasChanges,fontlab.flPackage.hasHistoryStates,fontlab.flPackage.hasWeightAxis,fontlab.flPackage.hasWidthAxis,fontlab.flPackage.hinting,fontlab.flPackage.id,fontlab.flPackage.info,fontlab.flPackage.inktrapLen_value,fontlab.flPackage.instanceAttributes,fontlab.flPackage.instances,fontlab.flPackage.interpolationCheckGeometry,fontlab.flPackage.interpolationExtrapolate,fontlab.flPackage.interpolationFlags,fontlab.flPackage.interpolationMutatorMath,fontlab.flPackage.interpolationSortContours,fontlab.flPackage.isChanged,fontlab.flPackage.isKey,fontlab.flPackage.isMaster,fontlab.flPackage.isNull,fontlab.flPackage.isPresent,fontlab.flPackage.isReleased,fontlab.flPackage.isValid,fontlab.flPackage.italic,fontlab.flPackage.italicAngle_value,fontlab.flPackage.keepShapeData,fontlab.flPackage.lineGap_value,fontlab.flPackage.mask,fontlab.flPackage.master,fontlab.flPackage.masters,fontlab.flPackage.mastersCount,fontlab.flPackage.measurement_value,fontlab.flPackage.monospaced,fontlab.flPackage.name,fontlab.flPackage.note,fontlab.flPackage.other,fontlab.flPackage.panose,fontlab.flPackage.path,fontlab.flPackage.ps_stemsH,fontlab.flPackage.ps_stemsV,fontlab.flPackage.ps_zonesB,fontlab.flPackage.ps_zonesT,fontlab.flPackage.psn,fontlab.flPackage.refCnt,fontlab.flPackage.safeBottom_value,fontlab.flPackage.safeTop_value,fontlab.flPackage.sampleString,fontlab.flPackage.sgn,fontlab.flPackage.slantTransform,fontlab.flPackage.slope,fontlab.flPackage.smartCornerParameters,fontlab.flPackage.stateObject,fontlab.flPackage.tfn,fontlab.flPackage.tsn,fontlab.flPackage.tt_stemsH,fontlab.flPackage.tt_stemsV,fontlab.flPackage.tt_zonesB,fontlab.flPackage.tt_zonesT,fontlab.flPackage.type,fontlab.flPackage.underlinePosition_value,fontlab.flPackage.underlineThickness_value,fontlab.flPackage.upm,fontlab.flPackage.variables,fontlab.flPackage.variationPackages,fontlab.flPackage.versionMajor,fontlab.flPackage.versionMinor,fontlab.flPackage.weight,fontlab.flPackage.weight_value,fontlab.flPackage.width,fontlab.flPackage.width_value,fontlab.flPackage.xHeight_value,glyphOrder,glyphsCount,guidelines,guidelinesHost,hasChanges,hasHistoryStates,hasWeightAxis,hasWidthAxis,hinting,id,info,inktrapLen_value,instanceAttributes,instances,interpolationCheckGeometry,interpolationExtrapolate,interpolationFlags,interpolationMutatorMath,interpolationSortContours,isChanged,isKey,isMaster,isNull,isPresent,isReleased,isValid,italic,italicAngle_value,keepShapeData,lineGap_value,mask,master,masterLib,masters,mastersCount,measurement_value,monospaced,name,note,other,packageLib,panose,path,propertiesProcessor,ps_stemsH,ps_stemsV,ps_zonesB,ps_zonesT,psn,refCnt,safeBottom_value,safeTop_value,sampleString,sgn,slantTransform,slope,smartCornerParameters,stateObject,tfn,tsn,tt_stemsH,tt_stemsV,tt_zonesB,tt_zonesT,type,underlinePosition_value,underlineThickness_value,upm,variables,variationPackages,versionMajor,versionMinor,weight,weight_value,width,width_value,xHeight_value
 p:allGuidelines	read	QList<flObject>
 p:ascender_value	read/write	double
 p:axes	read/write	QList<flAxis>
@@ -3851,7 +3905,9 @@ p:ffn	read/write	string
 p:fgId	read	int
 p:fgPackage	read/write	fgFont
 p:fileName	read	string
+p:fileTags	read/write	Ordered list of (name, color) file tags.
 p:fontLayerOrder	read/write	A list of layer names indicating order of the layers in the font
+p:glyphOrder	read/write	Glyph names in stored font order. Assign a list or tuple of unique, existing names. Unlisted glyphs follow in their previous order.
 p:glyphsCount	read	int
 p:guidelines	read	list(flGuideLine)
 p:guidelinesHost	read	GuidelinesHostIntf*
@@ -3939,12 +3995,15 @@ m:addAxis	string addAxis(flAxis variable)
 m:addGlyph	addGlyph(fgGlyph / flGlyph )
 m:addInstance	addInstance(const flInstance &instance)
 m:addMaster	string addMaster(string master_name, bool create_glyphs, flPackage source, string source_layer_name, bool copy_metrics, bool create_missing_glyphs[, flLocation location])
+m:addSerifs	dict addSerifs(glyphs, *, style='smooth', output='components', length=None, thickness=None, root=None, tip=None, overrides=None, restyle=False, layer_mode='active', dry_run=False, do_undo=True, terminal=None, variants=None, base=None, roundness=None, radius=None) - Preview or add serifs from Bones and return per-terminal results.
 m:assignData	assignData(const flPackage &package)
 m:autoKern	autoKern(flGlyph left, flGlyph right, string master_name)
 m:autohintGlyphs	autohintGlyphs(QList<flGlyph> glyphs, bool make_hints)
 m:bindCapProperties	bindCapProperties()
+m:breakQuickSave	bool breakQuickSave() - Cancel this package's autosave and process events while waiting. Returns False on timeout.
 m:buildShapeDataNames	QSet<string> buildShapeDataNames(objId exclude[, string layer_name])
 m:can_interpolate	bool can_interpolate([string master_name])
+m:changeWeight	None changeWeight(glyphs, weight=None, *, contrast=None, mix=100, x=None, y=None, layer_mode='active', do_undo=True, traditional_contrast=False, width=100, keep_width=False, keep_height=False) - Pass glyph names or flGlyph objects. Use weight (1..1000) and/or contrast (-42..42 percent), or x/y stem offsets in font units. Mix is a signed percentage. Width targets 50..200 percent of the automatic ink width with stem compensation. Keep flags target the original outline bounds.
 m:changed	changed()
 m:checkAxisName	string checkAxisName(string name)
 m:checkInitHistoryState	checkInitHistoryState(uint history_ix)
@@ -4027,13 +4086,13 @@ m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeMaster	removeMaster(string name, bool remove_glyph_masters)
 m:removeProperty	removeProperty('key')
-m:renameGlyph	bool renameGlyph(fgGlyph glyph, string name, bool rename)
+m:renameGlyph	bool renameGlyph(fgGlyph glyph, string name, bool rename_existing) - on a name collision, rename the existing glyph if true or replace it if false.
 m:renameMaster	string renameMaster(string old_name, string new_name)
 m:replaceGlyph	bool replaceGlyph(fgGlyph target, fgGlyph newGlyph, bool rename)
 m:replaceShapeWithReference	flShape/Nothing replaceShapeWithReference(flShape shape, bool process[, string layer_name])
 m:resetPackage	resetPackage()
 m:resetStemData	(flStems stemsH, flStems stemsV) resetStemData(flStems stemsH, flStems stemsV)
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:runActions	void runActions(QList<flGlyph> &glyphs, QStringList actions, int layer_mode, bool do_undo)
 m:setAxis	setAxis(const flAxis &p)
 m:setFlag	setFlag(uint f [, bool value])
@@ -4114,7 +4173,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setActiveGlyph	flObject setActiveGlyph(flObject glyph)
 m:setFlag	setFlag(uint f [, bool value])
 m:setPaperGlyph	flObject setPaperGlyph(flObject glyph)
@@ -4176,7 +4235,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -4187,7 +4246,7 @@ m:update	update()
 
 [class:flPreferences]
 t:flPreferences representation Constructors: flPreferences()
-p:colorEncoding,colorFontCell,colorGrid,colorKerning,colorMask,colorMaskGlobal,colorMaskLocal,colorMetrics,colorMetricsLines,colorWorkspace,convertDetectZoneTags,convertPostScriptPrecision,convertTrueTypePrecision,convertTrueTypeShortCurves,dataPath,dataPathDefault,deactivateShapeByClick,defaultTexts,developerBacklightUpdate,developerLargeQuickHelp,developerNoParameters,developerOpenGL,developerShowKeys,drawFocusRect,dsigAlgorithm,dsigAuthority,dsigCertificatePath,dsigPassword,dsigPrivateKeyPath,dsigTimestamp,dsigTimestampUrl,dsigUrl,dsigWrite,editorAcrossGlyphs,editorAcrossLayers,editorAcrossShapes,editorAllowCache,editorAlternativePencil,editorAutoNonSpacing,editorCenterGlyph,editorClickSelectsCurve,editorCloseDistance,editorCommandSelector,editorCommandToggle,editorContrast,editorCoordinates,editorCoordinatesEditable,editorCopyText,editorCross,editorCtrl100,editorCurvatureOpacity,editorCurvatureSize,editorDarkPreview,editorDeleteBreaksContour,editorDeleteSingleNode,editorDirectKerning,editorDirectedShift,editorDoubleClickToggle,editorDragInactiveShape,editorFastPreview,editorFeatures,editorFillOpacity,editorFillOpenContours,editorFixedBCP,editorFocus,editorFollowItalicAngle,editorForcedGrid,editorForcedSnap,editorFrameSelectsOnNodes,editorGestures,editorGuideHitDistance,editorHideMetricsTable,editorHidePlaceholders,editorInactiveHandles,editorInactiveNodes,editorInactiveWireframe,editorInertion,editorInstanceLayer,editorInterpolate,editorInterpolateModifier,editorKerningExclusive,editorKeyboardJoin,editorLayerDoubleClick,editorListMaskLayers,editorLockInactiveGlyphs,editorMatch,editorMeterCoordinates,editorMetricsDoubleClick,editorMinHandle,editorMissingGlyphs,editorModalPen,editorNodeColor,editorNodeFontDefault,editorNodeFontHovered,editorNodeHighlightDistance,editorNodeHitDistance,editorNodeSize,editorNoteExpanded,editorNudge1,editorNudge10,editorOffsetDuplicate,editorOffsetPaste,editorOutlineThickness,editorPantographCurve,editorPantographKerning,editorPantographNode,editorPasteArtwork,editorPasteContourVisual,editorPasteReplace,editorPenCorrection,editorPenPreview,editorPreviewPowerNudge,editorProportionalThickness,editorRoundCoordinates,editorRoundKerning,editorRoundMetrics,editorScrollBars,editorSetMetrics2Frame,editorShiftConstrains,editorShiftExtendsSelection,editorShortGuides,editorShowAngle,editorShowCoordinates,editorShowCurves,editorShowHiddenNodeName,editorShowNodeName,editorShowSb,editorSidebarInactive,editorSmartDelay,editorSnapDistance,editorSortMasters,editorStrongRound,editorTaperMode,editorTextWidth,editorToolsLocalized,editorTopBottom,editorUndoSelection,editorUpdateAutoLayers,editorUpdateMetricLinks,editorUseItalicAngle,editorZoneNodes,editorZoomAscender,exportConflictMode,exportContent,exportDestinationFolder,exportDestinationMode,exportFlatten,exportJsonContours,exportJsonFormatting,exportOrganizeMode,exportPPM,exportSaveFolder,exportSaveSketchboard,exportSaveVFJ,exportSaveWorkspaceVFC,exportSaveWorkspaceVFJ,exportSessionVFJ,featuresAddKerningClasses,featuresAddOpenTypeClasses,featuresAddTags,featuresAddVirtualTags,fontAbsentGray,fontAllGlyphs,fontAskFileName,fontAuditInPlace,fontAuditStemTolerance,fontCaption,fontCaptionEditable,fontCaptionHeight,fontCaptionTop,fontClose,fontColoredCaption,fontColoredItems,fontCreateBackground,fontCreateDynamic,fontCreateGenerate,fontDefaultEncoding,fontDefaultMode,fontDefaultSorting,fontDoubleClick,fontDrawLines,fontExtraIcons,fontFriendlyEncoding,fontMarkBright,fontMarkOpacity,fontMetricsLimit,fontMonospaced,fontNamFileName,fontNamFileNameDefault,fontNameUnicode,fontNewNames,fontNewWindow,fontNoteIcon,fontNoteText,fontPropertyIcon,fontRedBar,fontShowGlyphMetrics,fontSpaceScroll,fontTemplate,fontUnicodeName,fontUnicodeUppercase,fontWheelBrowse,fontWheelScroll,fontlab.flPreferences.colorEncoding,fontlab.flPreferences.colorFontCell,fontlab.flPreferences.colorGrid,fontlab.flPreferences.colorKerning,fontlab.flPreferences.colorMask,fontlab.flPreferences.colorMaskGlobal,fontlab.flPreferences.colorMaskLocal,fontlab.flPreferences.colorMetrics,fontlab.flPreferences.colorMetricsLines,fontlab.flPreferences.colorWorkspace,fontlab.flPreferences.convertDetectZoneTags,fontlab.flPreferences.convertPostScriptPrecision,fontlab.flPreferences.convertTrueTypePrecision,fontlab.flPreferences.convertTrueTypeShortCurves,fontlab.flPreferences.dataPath,fontlab.flPreferences.dataPathDefault,fontlab.flPreferences.deactivateShapeByClick,fontlab.flPreferences.defaultTexts,fontlab.flPreferences.developerBacklightUpdate,fontlab.flPreferences.developerLargeQuickHelp,fontlab.flPreferences.developerNoParameters,fontlab.flPreferences.developerOpenGL,fontlab.flPreferences.developerShowKeys,fontlab.flPreferences.drawFocusRect,fontlab.flPreferences.dsigAlgorithm,fontlab.flPreferences.dsigAuthority,fontlab.flPreferences.dsigCertificatePath,fontlab.flPreferences.dsigPassword,fontlab.flPreferences.dsigPrivateKeyPath,fontlab.flPreferences.dsigTimestamp,fontlab.flPreferences.dsigTimestampUrl,fontlab.flPreferences.dsigUrl,fontlab.flPreferences.dsigWrite,fontlab.flPreferences.editorAcrossGlyphs,fontlab.flPreferences.editorAcrossLayers,fontlab.flPreferences.editorAcrossShapes,fontlab.flPreferences.editorAlternativePencil,fontlab.flPreferences.editorAutoNonSpacing,fontlab.flPreferences.editorCenterGlyph,fontlab.flPreferences.editorClickSelectsCurve,fontlab.flPreferences.editorCloseDistance,fontlab.flPreferences.editorCommandSelector,fontlab.flPreferences.editorCommandToggle,fontlab.flPreferences.editorContrast,fontlab.flPreferences.editorCoordinatesEditable,fontlab.flPreferences.editorCopyText,fontlab.flPreferences.editorCross,fontlab.flPreferences.editorCurvatureOpacity,fontlab.flPreferences.editorCurvatureSize,fontlab.flPreferences.editorDeleteBreaksContour,fontlab.flPreferences.editorDeleteSingleNode,fontlab.flPreferences.editorDirectKerning,fontlab.flPreferences.editorDirectedShift,fontlab.flPreferences.editorDoubleClickToggle,fontlab.flPreferences.editorDragInactiveShape,fontlab.flPreferences.editorFastPreview,fontlab.flPreferences.editorFeatures,fontlab.flPreferences.editorFillOpacity,fontlab.flPreferences.editorFillOpenContours,fontlab.flPreferences.editorFixedBCP,fontlab.flPreferences.editorFocus,fontlab.flPreferences.editorFollowItalicAngle,fontlab.flPreferences.editorForcedGrid,fontlab.flPreferences.editorForcedSnap,fontlab.flPreferences.editorFrameSelectsOnNodes,fontlab.flPreferences.editorGestures,fontlab.flPreferences.editorGuideHitDistance,fontlab.flPreferences.editorHideMetricsTable,fontlab.flPreferences.editorHidePlaceholders,fontlab.flPreferences.editorInactiveHandles,fontlab.flPreferences.editorInactiveNodes,fontlab.flPreferences.editorInactiveWireframe,fontlab.flPreferences.editorInertion,fontlab.flPreferences.editorInstanceLayer,fontlab.flPreferences.editorInterpolate,fontlab.flPreferences.editorInterpolateModifier,fontlab.flPreferences.editorKerningExclusive,fontlab.flPreferences.editorLayerDoubleClick,fontlab.flPreferences.editorListMaskLayers,fontlab.flPreferences.editorMatch,fontlab.flPreferences.editorMetricsDoubleClick,fontlab.flPreferences.editorMinHandle,fontlab.flPreferences.editorMissingGlyphs,fontlab.flPreferences.editorModalPen,fontlab.flPreferences.editorNodeColor,fontlab.flPreferences.editorNodeFontDefault,fontlab.flPreferences.editorNodeFontHovered,fontlab.flPreferences.editorNodeHitDistance,fontlab.flPreferences.editorNodeSize,fontlab.flPreferences.editorNoteExpanded,fontlab.flPreferences.editorNudge1,fontlab.flPreferences.editorNudge10,fontlab.flPreferences.editorOffsetDuplicate,fontlab.flPreferences.editorOffsetPaste,fontlab.flPreferences.editorOutlineThickness,fontlab.flPreferences.editorPantographCurve,fontlab.flPreferences.editorPantographNode,fontlab.flPreferences.editorPasteArtwork,fontlab.flPreferences.editorPasteContourVisual,fontlab.flPreferences.editorPenCorrection,fontlab.flPreferences.editorRoundCoordinates,fontlab.flPreferences.editorRoundKerning,fontlab.flPreferences.editorRoundMetrics,fontlab.flPreferences.editorScrollBars,fontlab.flPreferences.editorSetMetrics2Frame,fontlab.flPreferences.editorShiftConstrains,fontlab.flPreferences.editorShiftExtendsSelection,fontlab.flPreferences.editorShowAngle,fontlab.flPreferences.editorShowCoordinates,fontlab.flPreferences.editorShowNodeName,fontlab.flPreferences.editorShowSb,fontlab.flPreferences.editorSidebarInactive,fontlab.flPreferences.editorSnapDistance,fontlab.flPreferences.editorSortMasters,fontlab.flPreferences.editorStrongRound,fontlab.flPreferences.editorTaperMode,fontlab.flPreferences.editorToolsLocalized,fontlab.flPreferences.editorTopBottom,fontlab.flPreferences.editorUndoSelection,fontlab.flPreferences.editorUpdateAutoLayers,fontlab.flPreferences.editorUpdateMetricLinks,fontlab.flPreferences.editorUseItalicAngle,fontlab.flPreferences.editorZoneNodes,fontlab.flPreferences.editorZoomAscender,fontlab.flPreferences.exportConflictMode,fontlab.flPreferences.exportContent,fontlab.flPreferences.exportDestinationFolder,fontlab.flPreferences.exportDestinationMode,fontlab.flPreferences.exportFlatten,fontlab.flPreferences.exportJsonFormatting,fontlab.flPreferences.exportOrganizeMode,fontlab.flPreferences.exportPPM,fontlab.flPreferences.exportSaveFolder,fontlab.flPreferences.exportSaveSketchboard,fontlab.flPreferences.exportSaveVFJ,fontlab.flPreferences.exportSaveWorkspaceVFC,fontlab.flPreferences.exportSaveWorkspaceVFJ,fontlab.flPreferences.exportSessionVFJ,fontlab.flPreferences.featuresAddKerningClasses,fontlab.flPreferences.featuresAddOpenTypeClasses,fontlab.flPreferences.featuresAddTags,fontlab.flPreferences.featuresAddVirtualTags,fontlab.flPreferences.fontAbsentGray,fontlab.flPreferences.fontAllGlyphs,fontlab.flPreferences.fontAskFileName,fontlab.flPreferences.fontAuditStemTolerance,fontlab.flPreferences.fontCaption,fontlab.flPreferences.fontCaptionEditable,fontlab.flPreferences.fontCaptionHeight,fontlab.flPreferences.fontCaptionTop,fontlab.flPreferences.fontClose,fontlab.flPreferences.fontColoredCaption,fontlab.flPreferences.fontColoredItems,fontlab.flPreferences.fontCreateBackground,fontlab.flPreferences.fontCreateDynamic,fontlab.flPreferences.fontCreateGenerate,fontlab.flPreferences.fontDefaultEncoding,fontlab.flPreferences.fontDefaultMode,fontlab.flPreferences.fontDefaultSorting,fontlab.flPreferences.fontDoubleClick,fontlab.flPreferences.fontDrawLines,fontlab.flPreferences.fontExtraIcons,fontlab.flPreferences.fontMarkOpacity,fontlab.flPreferences.fontMetricsLimit,fontlab.flPreferences.fontNamFileName,fontlab.flPreferences.fontNamFileNameDefault,fontlab.flPreferences.fontNameUnicode,fontlab.flPreferences.fontNewNames,fontlab.flPreferences.fontNewWindow,fontlab.flPreferences.fontNoteIcon,fontlab.flPreferences.fontNoteText,fontlab.flPreferences.fontPropertyIcon,fontlab.flPreferences.fontShowGlyphMetrics,fontlab.flPreferences.fontTemplate,fontlab.flPreferences.fontUnicodeName,fontlab.flPreferences.fontUnicodeUppercase,fontlab.flPreferences.fontsAutoSaveTimeInterval,fontlab.flPreferences.generalActivatePanels,fontlab.flPreferences.generalBeta,fontlab.flPreferences.generalCheckUpdates,fontlab.flPreferences.generalRightMargin,fontlab.flPreferences.generalSketchboard,fontlab.flPreferences.generalTabs,fontlab.flPreferences.generalVirtualKeys,fontlab.flPreferences.gridDistanceX,fontlab.flPreferences.gridDistanceY,fontlab.flPreferences.gridItalicAngle,fontlab.flPreferences.gridOpacity,fontlab.flPreferences.gridPointOpacity,fontlab.flPreferences.gridSlant,fontlab.flPreferences.groupsAlign,fontlab.flPreferences.groupsColor,fontlab.flPreferences.groupsContent,fontlab.flPreferences.groupsDoubleClick,fontlab.flPreferences.groupsFill,fontlab.flPreferences.groupsMask,fontlab.flPreferences.groupsMasters,fontlab.flPreferences.groupsMetrics,fontlab.flPreferences.groupsOpacity,fontlab.flPreferences.groupsShiftX,fontlab.flPreferences.groupsShiftY,fontlab.flPreferences.hintMaxH,fontlab.flPreferences.hintMaxV,fontlab.flPreferences.hintMinH,fontlab.flPreferences.hintMinV,fontlab.flPreferences.historyStoreSelection,fontlab.flPreferences.historyStoreViewPoint,fontlab.flPreferences.importCompileFeatures,fontlab.flPreferences.importComponents,fontlab.flPreferences.importConvertCurves,fontlab.flPreferences.importConvertNames,fontlab.flPreferences.importDecompileFeatures,fontlab.flPreferences.importDecompileTables,fontlab.flPreferences.importDecompose,fontlab.flPreferences.importDetectGenius,fontlab.flPreferences.importDetectServant,fontlab.flPreferences.importExcludeTables,fontlab.flPreferences.importLockComposites,fontlab.flPreferences.importOpenFontWindow,fontlab.flPreferences.importRenameCID,fontlab.flPreferences.importSeparateMasters,fontlab.flPreferences.importTrueTypeShortCurves,fontlab.flPreferences.interpolateSmartRound,fontlab.flPreferences.kerningAuditExceptions,fontlab.flPreferences.kerningAutoToleranceNegative,fontlab.flPreferences.kerningAutoTolerancePositive,fontlab.flPreferences.kerningPairs,fontlab.flPreferences.lockFontGuidelines,fontlab.flPreferences.lockFontMetrics,fontlab.flPreferences.lockGrid,fontlab.flPreferences.lockGuidelines,fontlab.flPreferences.lockHints,fontlab.flPreferences.lockMask,fontlab.flPreferences.lockMaskGlobal,fontlab.flPreferences.lockMetrics,fontlab.flPreferences.lockPinPoints,fontlab.flPreferences.lockZones,fontlab.flPreferences.mastersBackgroundBrightness,fontlab.flPreferences.mastersBarThickness,fontlab.flPreferences.mastersKeepCompatible,fontlab.flPreferences.mastersPreviewColor,fontlab.flPreferences.match,fontlab.flPreferences.metricsFreeKerning,fontlab.flPreferences.metricsFreeMetrics,fontlab.flPreferences.metricsNudge1,fontlab.flPreferences.metricsNudge10,fontlab.flPreferences.metricsSamples,fontlab.flPreferences.metricsSmartNavigation,fontlab.flPreferences.metricsToStroke,fontlab.flPreferences.openRestorePanels,fontlab.flPreferences.openRestoreWindows,fontlab.flPreferences.operationsOCR,fontlab.flPreferences.operationsPowerGuides,fontlab.flPreferences.operationsSeparateDetectStrings,fontlab.flPreferences.operationsSeparateMergeOverlapped,fontlab.flPreferences.operationsSeparateMergeStacked,fontlab.flPreferences.operationsTesseractLanguages,fontlab.flPreferences.operationsTracePrecision,fontlab.flPreferences.operationsTraceSmoothness,fontlab.flPreferences.panelFontSize,fontlab.flPreferences.panelTabs,fontlab.flPreferences.pasteEPS,fontlab.flPreferences.pasteIgnoreAppearance,fontlab.flPreferences.pathAutoSave,fontlab.flPreferences.pythonClearContext,fontlab.flPreferences.qobject,fontlab.flPreferences.saveBackupFolder,fontlab.flPreferences.saveConflictMode,fontlab.flPreferences.showAnchorCloudSelected,fontlab.flPreferences.showHoveredCoordinates,fontlab.flPreferences.showNodePositionLarge,fontlab.flPreferences.showNodeStyle,fontlab.flPreferences.showPinName,fontlab.flPreferences.showSelectionGlow,fontlab.flPreferences.showStemThickness,fontlab.flPreferences.showTapeLine,fontlab.flPreferences.sketchboardAutoSaveTimeInterval,fontlab.flPreferences.smartGuides,fontlab.flPreferences.snapToBounds,fontlab.flPreferences.snapToFontGuidelines,fontlab.flPreferences.snapToFontMetrics,fontlab.flPreferences.snapToGrid,fontlab.flPreferences.snapToGuidelines,fontlab.flPreferences.snapToHints,fontlab.flPreferences.snapToMask,fontlab.flPreferences.snapToMaskGlobal,fontlab.flPreferences.snapToMetrics,fontlab.flPreferences.snapToOutline,fontlab.flPreferences.snapToPinPoints,fontlab.flPreferences.snapToStems,fontlab.flPreferences.snapToZones,fontlab.flPreferences.stringIconLong,fontlab.flPreferences.stringIconShort,fontlab.flPreferences.stringSizeGlyphWaterfall,fontlab.flPreferences.stringSizeTextWaterfall,fontlab.flPreferences.templateFont,fontlab.flPreferences.templateFontFamilyName,fontlab.flPreferences.templateFontId,fontlab.flPreferences.texts,fontlab.flPreferences.tthHintingFlag,fontlab.flPreferences.tthHintingTolerance,fontlab.flPreferences.tthPPM,fontlab.flPreferences.tthRender,fontlab.flPreferences.tthSamples,fontlab.flPreferences.variationsInterpretLayerName,fontlab.flPreferences.viewAlternative,fontlab.flPreferences.viewAntialiasing,fontlab.flPreferences.workFont,fontlab.flPreferences.workFontFamilyName,fontlab.flPreferences.workFontId,fontlab.flPreferences.zoomAscender,fontlab.flPreferences.zoomDescender,fontlab.flPreferences.zoomFactorKeyboard,fontlab.flPreferences.zoomFactorWheel,fontlab.flPreferences.zoomMode,fontlab.flPreferences.zoomSize,fontsAutoSaveTimeInterval,generalActivatePanels,generalBeta,generalCheckUpdates,generalClosePanels,generalDarkFont,generalDarkGlyph,generalHideWarningDialogs,generalRightMargin,generalSketchboard,generalTabs,generalTabsDrag,generalTabsPreview,generalVirtualKeys,gridDistanceX,gridDistanceY,gridItalicAngle,gridOpacity,gridPointOpacity,gridSlant,groupsAlign,groupsColor,groupsContent,groupsDoubleClick,groupsFill,groupsMask,groupsMasters,groupsMetrics,groupsOpacity,groupsPreview,groupsShiftX,groupsShiftY,hintMaxH,hintMaxV,hintMinH,hintMinV,historyStoreSelection,historyStoreViewPoint,importCompileFeatures,importComponents,importConvertCurves,importConvertNames,importDecompileFeatures,importDecompileTables,importDecompose,importDetectGenius,importDetectServant,importExcludeTables,importLockComposites,importOpenFontWindow,importRenameCID,importRoundCoordinates,importSeparateMasters,importTrueTypeShortCurves,inactiveMastersOpacity,interpolateSmartRound,isDark,kerningAuditExceptions,kerningAutoToleranceNegative,kerningAutoTolerancePositive,kerningPairs,lockFontGuidelines,lockFontMetrics,lockGrid,lockGuidelines,lockHints,lockMask,lockMaskGlobal,lockMetrics,lockOutline,lockPinPoints,lockZones,mastersBackgroundBrightness,mastersBarThickness,mastersKeepCompatible,mastersPreviewColor,match,matchNudge,meterToolActive,meterToolDrag,metricsFreeKerning,metricsFreeMetrics,metricsHideCursor,metricsNudge1,metricsNudge10,metricsSamples,metricsSmartNavigation,metricsTableArrowsNavigation,metricsToStroke,openRestorePanels,openRestoreWindows,openRestoreWindowsGlyphs,operationsOCR,operationsPowerGuides,operationsSeparateDetectStrings,operationsSeparateMergeOverlapped,operationsSeparateMergeStacked,operationsTesseractLanguages,operationsTracePrecision,operationsTraceSmoothness,panelFontSize,panelTabs,panelWrap,pantographActive,pasteEPS,pasteIgnoreAppearance,pathAutoSave,pythonClearContext,qobject,saveBackupFolder,saveConflictMode,showAnchorCloudSelected,showElementNote,showHoveredCoordinates,showNodePositionLarge,showNodeStyle,showPinName,showSelectionGlow,showStemThickness,showTapeLine,sketchboardAutoSaveTimeInterval,smartGuides,snapToBounds,snapToCenters,snapToDistance,snapToFontGuidelines,snapToFontMetrics,snapToGrid,snapToGuidelines,snapToHints,snapToMask,snapToMaskGlobal,snapToMetrics,snapToOutline,snapToPinPoints,snapToStems,snapToZones,stringIconLong,stringIconShort,stringNewTextBlock,stringPreview,stringSizeGlyphWaterfall,stringSizeTextWaterfall,stringSticker,templateFont,templateFontFamilyName,templateFontId,texts,tthHintingFlag,tthHintingTolerance,tthPPM,tthRender,tthSamples,variationsInterpretLayerName,viewAlternative,viewAntialiasing,workFont,workFontFamilyName,workFontId,zoomAscender,zoomDescender,zoomFactorKeyboard,zoomFactorWheel,zoomMode,zoomSize
+p:colorEncoding,colorFontCell,colorGrid,colorKerning,colorMask,colorMaskGlobal,colorMaskLocal,colorMetrics,colorMetricsLines,colorWorkspace,convertDetectZoneTags,convertPostScriptPrecision,convertTrueTypePrecision,convertTrueTypeShortCurves,dataPath,dataPathDefault,deactivateShapeByClick,defaultTexts,developerBacklightUpdate,developerLargeQuickHelp,developerNoParameters,developerOpenGL,developerShowKeys,drawFocusRect,dsigAlgorithm,dsigAuthority,dsigCertificatePath,dsigPassword,dsigPrivateKeyPath,dsigTimestamp,dsigTimestampUrl,dsigUrl,dsigWrite,editorAcrossGlyphs,editorAcrossLayers,editorAcrossShapes,editorAllowCache,editorAlternativePencil,editorAutoActivateInstance,editorAutoNonSpacing,editorCenterGlyph,editorClickSelectsCurve,editorCloseDistance,editorCommandSelector,editorCommandToggle,editorContrast,editorCoordinates,editorCoordinatesEditable,editorCopyText,editorCross,editorCtrl100,editorCurvatureOpacity,editorCurvatureSize,editorDarkPreview,editorDeleteBreaksContour,editorDeleteSingleNode,editorDirectKerning,editorDirectedShift,editorDoubleClickToggle,editorDragInactiveShape,editorFastPreview,editorFeatures,editorFillOpacity,editorFillOpenContours,editorFixedBCP,editorFocus,editorFollowItalicAngle,editorForcedGrid,editorForcedSnap,editorFrameSelectsOnNodes,editorGestures,editorGuideHitDistance,editorHideMetricsTable,editorHidePlaceholders,editorInactiveHandles,editorInactiveNodes,editorInactiveWireframe,editorIndependentGlyphMasters,editorInertion,editorInstanceLayer,editorInterpolate,editorInterpolateModifier,editorKerningExclusive,editorKeyboardJoin,editorLayerDoubleClick,editorListMaskLayers,editorLockInactiveGlyphs,editorMatch,editorMeterCoordinates,editorMetricsDoubleClick,editorMinHandle,editorMissingGlyphs,editorModalPen,editorNodeColor,editorNodeFontDefault,editorNodeFontHovered,editorNodeHighlightDistance,editorNodeHitDistance,editorNodeSize,editorNoteExpanded,editorNudge1,editorNudge10,editorOffsetDuplicate,editorOffsetPaste,editorOutlineThickness,editorPantographCurve,editorPantographKerning,editorPantographNode,editorPasteArtwork,editorPasteContourVisual,editorPasteReplace,editorPenCorrection,editorPenPreview,editorPreviewPowerNudge,editorProportionalThickness,editorRoundCoordinates,editorRoundKerning,editorRoundMetrics,editorScrollBars,editorSetMetrics2Frame,editorShiftConstrains,editorShiftExtendsSelection,editorShortGuides,editorShowAngle,editorShowCoordinates,editorShowCurves,editorShowHiddenNodeName,editorShowNodeName,editorShowSb,editorSidebarInactive,editorSmartDelay,editorSnapDistance,editorSortMasters,editorStrongRound,editorTaperMode,editorTextWidth,editorToolsLocalized,editorTopBottom,editorUndoSelection,editorUpdateAutoLayers,editorUpdateMetricLinks,editorUseItalicAngle,editorZoneNodes,editorZoomAscender,exportConflictMode,exportContent,exportDestinationFolder,exportDestinationMode,exportFlatten,exportJsonContours,exportJsonFormatting,exportOrganizeMode,exportPPM,exportSaveFolder,exportSaveSketchboard,exportSaveVFJ,exportSaveWorkspaceVFC,exportSaveWorkspaceVFJ,exportSessionVFJ,featuresAddKerningClasses,featuresAddOpenTypeClasses,featuresAddTags,featuresAddVirtualTags,fontAbsentGray,fontAllGlyphs,fontAskFileName,fontAuditInPlace,fontAuditStemTolerance,fontCaption,fontCaptionEditable,fontCaptionHeight,fontCaptionTop,fontClose,fontColoredCaption,fontColoredItems,fontCreateBackground,fontCreateDynamic,fontCreateGenerate,fontDefaultEncoding,fontDefaultMode,fontDefaultSorting,fontDoubleClick,fontDrawLines,fontExtraIcons,fontFriendlyEncoding,fontMarkBright,fontMarkOpacity,fontMetricsLimit,fontMonospaced,fontNamFileName,fontNamFileNameDefault,fontNameUnicode,fontNewNames,fontNewWindow,fontNoteIcon,fontNoteText,fontPropertyIcon,fontRedBar,fontShowBones,fontShowGlyphMetrics,fontSpaceScroll,fontTemplate,fontUnicodeName,fontUnicodeUppercase,fontWheelBrowse,fontWheelScroll,fontlab.flPreferences.colorEncoding,fontlab.flPreferences.colorFontCell,fontlab.flPreferences.colorGrid,fontlab.flPreferences.colorKerning,fontlab.flPreferences.colorMask,fontlab.flPreferences.colorMaskGlobal,fontlab.flPreferences.colorMaskLocal,fontlab.flPreferences.colorMetrics,fontlab.flPreferences.colorMetricsLines,fontlab.flPreferences.colorWorkspace,fontlab.flPreferences.convertDetectZoneTags,fontlab.flPreferences.convertPostScriptPrecision,fontlab.flPreferences.convertTrueTypePrecision,fontlab.flPreferences.convertTrueTypeShortCurves,fontlab.flPreferences.dataPath,fontlab.flPreferences.dataPathDefault,fontlab.flPreferences.deactivateShapeByClick,fontlab.flPreferences.defaultTexts,fontlab.flPreferences.developerBacklightUpdate,fontlab.flPreferences.developerLargeQuickHelp,fontlab.flPreferences.developerNoParameters,fontlab.flPreferences.developerOpenGL,fontlab.flPreferences.developerShowKeys,fontlab.flPreferences.drawFocusRect,fontlab.flPreferences.dsigAlgorithm,fontlab.flPreferences.dsigAuthority,fontlab.flPreferences.dsigCertificatePath,fontlab.flPreferences.dsigPassword,fontlab.flPreferences.dsigPrivateKeyPath,fontlab.flPreferences.dsigTimestamp,fontlab.flPreferences.dsigTimestampUrl,fontlab.flPreferences.dsigUrl,fontlab.flPreferences.dsigWrite,fontlab.flPreferences.editorAcrossGlyphs,fontlab.flPreferences.editorAcrossLayers,fontlab.flPreferences.editorAcrossShapes,fontlab.flPreferences.editorAlternativePencil,fontlab.flPreferences.editorAutoNonSpacing,fontlab.flPreferences.editorCenterGlyph,fontlab.flPreferences.editorClickSelectsCurve,fontlab.flPreferences.editorCloseDistance,fontlab.flPreferences.editorCommandSelector,fontlab.flPreferences.editorCommandToggle,fontlab.flPreferences.editorContrast,fontlab.flPreferences.editorCoordinatesEditable,fontlab.flPreferences.editorCopyText,fontlab.flPreferences.editorCross,fontlab.flPreferences.editorCurvatureOpacity,fontlab.flPreferences.editorCurvatureSize,fontlab.flPreferences.editorDeleteBreaksContour,fontlab.flPreferences.editorDeleteSingleNode,fontlab.flPreferences.editorDirectKerning,fontlab.flPreferences.editorDirectedShift,fontlab.flPreferences.editorDoubleClickToggle,fontlab.flPreferences.editorDragInactiveShape,fontlab.flPreferences.editorFastPreview,fontlab.flPreferences.editorFeatures,fontlab.flPreferences.editorFillOpacity,fontlab.flPreferences.editorFillOpenContours,fontlab.flPreferences.editorFixedBCP,fontlab.flPreferences.editorFocus,fontlab.flPreferences.editorFollowItalicAngle,fontlab.flPreferences.editorForcedGrid,fontlab.flPreferences.editorForcedSnap,fontlab.flPreferences.editorFrameSelectsOnNodes,fontlab.flPreferences.editorGestures,fontlab.flPreferences.editorGuideHitDistance,fontlab.flPreferences.editorHideMetricsTable,fontlab.flPreferences.editorHidePlaceholders,fontlab.flPreferences.editorInactiveHandles,fontlab.flPreferences.editorInactiveNodes,fontlab.flPreferences.editorInactiveWireframe,fontlab.flPreferences.editorInertion,fontlab.flPreferences.editorInstanceLayer,fontlab.flPreferences.editorInterpolate,fontlab.flPreferences.editorInterpolateModifier,fontlab.flPreferences.editorKerningExclusive,fontlab.flPreferences.editorLayerDoubleClick,fontlab.flPreferences.editorListMaskLayers,fontlab.flPreferences.editorMatch,fontlab.flPreferences.editorMetricsDoubleClick,fontlab.flPreferences.editorMinHandle,fontlab.flPreferences.editorMissingGlyphs,fontlab.flPreferences.editorModalPen,fontlab.flPreferences.editorNodeColor,fontlab.flPreferences.editorNodeFontDefault,fontlab.flPreferences.editorNodeFontHovered,fontlab.flPreferences.editorNodeHitDistance,fontlab.flPreferences.editorNodeSize,fontlab.flPreferences.editorNoteExpanded,fontlab.flPreferences.editorNudge1,fontlab.flPreferences.editorNudge10,fontlab.flPreferences.editorOffsetDuplicate,fontlab.flPreferences.editorOffsetPaste,fontlab.flPreferences.editorOutlineThickness,fontlab.flPreferences.editorPantographCurve,fontlab.flPreferences.editorPantographNode,fontlab.flPreferences.editorPasteArtwork,fontlab.flPreferences.editorPasteContourVisual,fontlab.flPreferences.editorPenCorrection,fontlab.flPreferences.editorRoundCoordinates,fontlab.flPreferences.editorRoundKerning,fontlab.flPreferences.editorRoundMetrics,fontlab.flPreferences.editorScrollBars,fontlab.flPreferences.editorSetMetrics2Frame,fontlab.flPreferences.editorShiftConstrains,fontlab.flPreferences.editorShiftExtendsSelection,fontlab.flPreferences.editorShowAngle,fontlab.flPreferences.editorShowCoordinates,fontlab.flPreferences.editorShowNodeName,fontlab.flPreferences.editorShowSb,fontlab.flPreferences.editorSidebarInactive,fontlab.flPreferences.editorSnapDistance,fontlab.flPreferences.editorSortMasters,fontlab.flPreferences.editorStrongRound,fontlab.flPreferences.editorTaperMode,fontlab.flPreferences.editorToolsLocalized,fontlab.flPreferences.editorTopBottom,fontlab.flPreferences.editorUndoSelection,fontlab.flPreferences.editorUpdateAutoLayers,fontlab.flPreferences.editorUpdateMetricLinks,fontlab.flPreferences.editorUseItalicAngle,fontlab.flPreferences.editorZoneNodes,fontlab.flPreferences.editorZoomAscender,fontlab.flPreferences.exportConflictMode,fontlab.flPreferences.exportContent,fontlab.flPreferences.exportDestinationFolder,fontlab.flPreferences.exportDestinationMode,fontlab.flPreferences.exportFlatten,fontlab.flPreferences.exportJsonFormatting,fontlab.flPreferences.exportOrganizeMode,fontlab.flPreferences.exportPPM,fontlab.flPreferences.exportSaveFolder,fontlab.flPreferences.exportSaveSketchboard,fontlab.flPreferences.exportSaveVFJ,fontlab.flPreferences.exportSaveWorkspaceVFC,fontlab.flPreferences.exportSaveWorkspaceVFJ,fontlab.flPreferences.exportSessionVFJ,fontlab.flPreferences.featuresAddKerningClasses,fontlab.flPreferences.featuresAddOpenTypeClasses,fontlab.flPreferences.featuresAddTags,fontlab.flPreferences.featuresAddVirtualTags,fontlab.flPreferences.fontAbsentGray,fontlab.flPreferences.fontAllGlyphs,fontlab.flPreferences.fontAskFileName,fontlab.flPreferences.fontAuditStemTolerance,fontlab.flPreferences.fontCaption,fontlab.flPreferences.fontCaptionEditable,fontlab.flPreferences.fontCaptionHeight,fontlab.flPreferences.fontCaptionTop,fontlab.flPreferences.fontClose,fontlab.flPreferences.fontColoredCaption,fontlab.flPreferences.fontColoredItems,fontlab.flPreferences.fontCreateBackground,fontlab.flPreferences.fontCreateDynamic,fontlab.flPreferences.fontCreateGenerate,fontlab.flPreferences.fontDefaultEncoding,fontlab.flPreferences.fontDefaultMode,fontlab.flPreferences.fontDefaultSorting,fontlab.flPreferences.fontDoubleClick,fontlab.flPreferences.fontDrawLines,fontlab.flPreferences.fontExtraIcons,fontlab.flPreferences.fontMarkOpacity,fontlab.flPreferences.fontMetricsLimit,fontlab.flPreferences.fontNamFileName,fontlab.flPreferences.fontNamFileNameDefault,fontlab.flPreferences.fontNameUnicode,fontlab.flPreferences.fontNewNames,fontlab.flPreferences.fontNewWindow,fontlab.flPreferences.fontNoteIcon,fontlab.flPreferences.fontNoteText,fontlab.flPreferences.fontPropertyIcon,fontlab.flPreferences.fontShowGlyphMetrics,fontlab.flPreferences.fontTemplate,fontlab.flPreferences.fontUnicodeName,fontlab.flPreferences.fontUnicodeUppercase,fontlab.flPreferences.fontsAutoSaveTimeInterval,fontlab.flPreferences.generalActivatePanels,fontlab.flPreferences.generalBeta,fontlab.flPreferences.generalCheckUpdates,fontlab.flPreferences.generalRightMargin,fontlab.flPreferences.generalSketchboard,fontlab.flPreferences.generalTabs,fontlab.flPreferences.generalVirtualKeys,fontlab.flPreferences.gridDistanceX,fontlab.flPreferences.gridDistanceY,fontlab.flPreferences.gridItalicAngle,fontlab.flPreferences.gridOpacity,fontlab.flPreferences.gridPointOpacity,fontlab.flPreferences.gridSlant,fontlab.flPreferences.groupsAlign,fontlab.flPreferences.groupsColor,fontlab.flPreferences.groupsContent,fontlab.flPreferences.groupsDoubleClick,fontlab.flPreferences.groupsFill,fontlab.flPreferences.groupsMask,fontlab.flPreferences.groupsMasters,fontlab.flPreferences.groupsMetrics,fontlab.flPreferences.groupsOpacity,fontlab.flPreferences.groupsShiftX,fontlab.flPreferences.groupsShiftY,fontlab.flPreferences.hintMaxH,fontlab.flPreferences.hintMaxV,fontlab.flPreferences.hintMinH,fontlab.flPreferences.hintMinV,fontlab.flPreferences.historyStoreSelection,fontlab.flPreferences.historyStoreViewPoint,fontlab.flPreferences.importCompileFeatures,fontlab.flPreferences.importComponents,fontlab.flPreferences.importConvertCurves,fontlab.flPreferences.importConvertNames,fontlab.flPreferences.importDecompileFeatures,fontlab.flPreferences.importDecompileTables,fontlab.flPreferences.importDecompose,fontlab.flPreferences.importDetectGenius,fontlab.flPreferences.importDetectServant,fontlab.flPreferences.importExcludeTables,fontlab.flPreferences.importLockComposites,fontlab.flPreferences.importOpenFontWindow,fontlab.flPreferences.importRenameCID,fontlab.flPreferences.importSeparateMasters,fontlab.flPreferences.importTrueTypeShortCurves,fontlab.flPreferences.interpolateSmartRound,fontlab.flPreferences.kerningAuditExceptions,fontlab.flPreferences.kerningAutoToleranceNegative,fontlab.flPreferences.kerningAutoTolerancePositive,fontlab.flPreferences.kerningPairs,fontlab.flPreferences.lockFontGuidelines,fontlab.flPreferences.lockFontMetrics,fontlab.flPreferences.lockGrid,fontlab.flPreferences.lockGuidelines,fontlab.flPreferences.lockHints,fontlab.flPreferences.lockMask,fontlab.flPreferences.lockMaskGlobal,fontlab.flPreferences.lockMetrics,fontlab.flPreferences.lockPinPoints,fontlab.flPreferences.lockZones,fontlab.flPreferences.mastersBackgroundBrightness,fontlab.flPreferences.mastersBarThickness,fontlab.flPreferences.mastersKeepCompatible,fontlab.flPreferences.mastersPreviewColor,fontlab.flPreferences.match,fontlab.flPreferences.metricsFreeKerning,fontlab.flPreferences.metricsFreeMetrics,fontlab.flPreferences.metricsNudge1,fontlab.flPreferences.metricsNudge10,fontlab.flPreferences.metricsSamples,fontlab.flPreferences.metricsSmartNavigation,fontlab.flPreferences.metricsToStroke,fontlab.flPreferences.openRestorePanels,fontlab.flPreferences.openRestoreWindows,fontlab.flPreferences.operationsOCR,fontlab.flPreferences.operationsPowerGuides,fontlab.flPreferences.operationsSeparateDetectStrings,fontlab.flPreferences.operationsSeparateMergeOverlapped,fontlab.flPreferences.operationsSeparateMergeStacked,fontlab.flPreferences.operationsTesseractLanguages,fontlab.flPreferences.operationsTracePrecision,fontlab.flPreferences.operationsTraceSmoothness,fontlab.flPreferences.panelFontSize,fontlab.flPreferences.panelTabs,fontlab.flPreferences.pasteEPS,fontlab.flPreferences.pasteIgnoreAppearance,fontlab.flPreferences.pathAutoSave,fontlab.flPreferences.pythonClearContext,fontlab.flPreferences.qobject,fontlab.flPreferences.saveBackupFolder,fontlab.flPreferences.saveConflictMode,fontlab.flPreferences.showAnchorCloudSelected,fontlab.flPreferences.showHoveredCoordinates,fontlab.flPreferences.showNodePositionLarge,fontlab.flPreferences.showNodeStyle,fontlab.flPreferences.showPinName,fontlab.flPreferences.showSelectionGlow,fontlab.flPreferences.showStemThickness,fontlab.flPreferences.showTapeLine,fontlab.flPreferences.sketchboardAutoSaveTimeInterval,fontlab.flPreferences.smartGuides,fontlab.flPreferences.snapToBounds,fontlab.flPreferences.snapToFontGuidelines,fontlab.flPreferences.snapToFontMetrics,fontlab.flPreferences.snapToGrid,fontlab.flPreferences.snapToGuidelines,fontlab.flPreferences.snapToHints,fontlab.flPreferences.snapToMask,fontlab.flPreferences.snapToMaskGlobal,fontlab.flPreferences.snapToMetrics,fontlab.flPreferences.snapToOutline,fontlab.flPreferences.snapToPinPoints,fontlab.flPreferences.snapToStems,fontlab.flPreferences.snapToZones,fontlab.flPreferences.stringIconLong,fontlab.flPreferences.stringIconShort,fontlab.flPreferences.stringSizeGlyphWaterfall,fontlab.flPreferences.stringSizeTextWaterfall,fontlab.flPreferences.templateFont,fontlab.flPreferences.templateFontFamilyName,fontlab.flPreferences.templateFontId,fontlab.flPreferences.texts,fontlab.flPreferences.tthHintingFlag,fontlab.flPreferences.tthHintingTolerance,fontlab.flPreferences.tthPPM,fontlab.flPreferences.tthRender,fontlab.flPreferences.tthSamples,fontlab.flPreferences.variationsInterpretLayerName,fontlab.flPreferences.viewAlternative,fontlab.flPreferences.viewAntialiasing,fontlab.flPreferences.workFont,fontlab.flPreferences.workFontFamilyName,fontlab.flPreferences.workFontId,fontlab.flPreferences.zoomAscender,fontlab.flPreferences.zoomDescender,fontlab.flPreferences.zoomFactorKeyboard,fontlab.flPreferences.zoomFactorWheel,fontlab.flPreferences.zoomMode,fontlab.flPreferences.zoomSize,fontsAutoSaveTimeInterval,generalActivateFontWindowOnOpen,generalActivatePanels,generalBeta,generalCheckUpdates,generalClosePanels,generalDarkFont,generalDarkGlyph,generalHideWarningDialogs,generalRightMargin,generalSketchboard,generalTabs,generalTabsDrag,generalTabsPreview,generalVirtualKeys,gridDistanceX,gridDistanceY,gridItalicAngle,gridOpacity,gridPointOpacity,gridSlant,groupsAlign,groupsColor,groupsContent,groupsDoubleClick,groupsFill,groupsMask,groupsMasters,groupsMetrics,groupsOpacity,groupsPreview,groupsShiftX,groupsShiftY,hintMaxH,hintMaxV,hintMinH,hintMinV,historyStoreSelection,historyStoreViewPoint,importCompileFeatures,importComponents,importConvertCurves,importConvertNames,importDecompileFeatures,importDecompileTables,importDecompose,importDetectGenius,importDetectServant,importExcludeTables,importLockComposites,importOpenFontWindow,importRenameCID,importRoundCoordinates,importSeparateMasters,importTrueTypeShortCurves,inactiveMastersOpacity,interpolateSmartRound,isDark,kerningAuditExceptions,kerningAutoToleranceNegative,kerningAutoTolerancePositive,kerningPairs,lockFontGuidelines,lockFontMetrics,lockGrid,lockGuidelines,lockHints,lockMask,lockMaskGlobal,lockMetrics,lockOutline,lockPinPoints,lockZones,mastersBackgroundBrightness,mastersBarThickness,mastersKeepCompatible,mastersPreviewColor,match,matchNudge,meterToolActive,meterToolDrag,metricsFreeKerning,metricsFreeMetrics,metricsHideCursor,metricsNudge1,metricsNudge10,metricsSamples,metricsSmartNavigation,metricsTableArrowsNavigation,metricsToStroke,openRestorePanels,openRestoreViewSettings,openRestoreWindows,openRestoreWindowsGlyphs,operationsOCR,operationsPowerGuides,operationsSeparateDetectStrings,operationsSeparateMergeOverlapped,operationsSeparateMergeStacked,operationsTesseractLanguages,operationsTracePrecision,operationsTraceSmoothness,panelFontSize,panelTabs,panelWrap,pantographActive,pasteEPS,pasteIgnoreAppearance,pathAutoSave,pythonClearContext,qobject,saveBackupFolder,saveConflictMode,showAnchorCloudSelected,showElementNote,showHoveredCoordinates,showNodePositionLarge,showNodeStyle,showPinName,showSelectionGlow,showStemThickness,showTapeLine,sketchboardAutoSaveTimeInterval,smartGuides,snapToBounds,snapToCenters,snapToDistance,snapToFontGuidelines,snapToFontMetrics,snapToGrid,snapToGuidelines,snapToHints,snapToMask,snapToMaskGlobal,snapToMetrics,snapToOutline,snapToPinPoints,snapToStems,snapToZones,stringIconLong,stringIconShort,stringNewTextBlock,stringPreview,stringSizeGlyphWaterfall,stringSizeTextWaterfall,stringSticker,tabCloseButtonLocation,templateFont,templateFontFamilyName,templateFontId,texts,tthHintingFlag,tthHintingTolerance,tthPPM,tthRender,tthSamples,variationsInterpretLayerName,viewAlternative,viewAntialiasing,workFont,workFontFamilyName,workFontId,zoomAscender,zoomDescender,zoomFactorKeyboard,zoomFactorWheel,zoomMode,zoomSize
 p:colorEncoding	read/write	QColor
 p:colorFontCell	read/write	QColor
 p:colorGrid	read/write	QColor
@@ -4225,6 +4284,7 @@ p:editorAcrossLayers	read/write	bool
 p:editorAcrossShapes	read/write	bool
 p:editorAllowCache	read/write	bool
 p:editorAlternativePencil	read/write	bool
+p:editorAutoActivateInstance	read/write	bool
 p:editorAutoNonSpacing	read/write	bool
 p:editorCenterGlyph	read/write	bool
 p:editorClickSelectsCurve	read/write	bool
@@ -4257,6 +4317,7 @@ p:editorHidePlaceholders	read/write	bool
 p:editorInactiveHandles	read/write	bool
 p:editorInactiveNodes	read/write	int
 p:editorInactiveWireframe	read/write	bool
+p:editorIndependentGlyphMasters	read/write	bool
 p:editorInertion	read/write	bool
 p:editorInstanceLayer	read/write	bool
 p:editorInterpolate	read/write	bool
@@ -4366,6 +4427,7 @@ p:fontNoteIcon	read/write	bool
 p:fontNoteText	read/write	bool
 p:fontPropertyIcon	read/write	bool
 p:fontRedBar	read/write	bool
+p:fontShowBones	read/write	bool
 p:fontShowGlyphMetrics	read/write	bool
 p:fontSpaceScroll	read/write	bool
 p:fontUnicodeName	read/write	bool
@@ -4373,6 +4435,7 @@ p:fontUnicodeUppercase	read/write	bool
 p:fontWheelBrowse	read/write	bool
 p:fontWheelScroll	read/write	int
 p:fontsAutoSaveTimeInterval	read/write	int
+p:generalActivateFontWindowOnOpen	read/write	bool
 p:generalActivatePanels	read/write	bool
 p:generalBeta	read/write	bool
 p:generalCheckUpdates	read/write	bool
@@ -4459,6 +4522,7 @@ p:metricsSmartNavigation	read/write	bool
 p:metricsTableArrowsNavigation	read/write	bool
 p:metricsToStroke	read/write	bool
 p:openRestorePanels	read/write	bool
+p:openRestoreViewSettings	read/write	bool
 p:openRestoreWindows	read/write	bool
 p:openRestoreWindowsGlyphs	read/write	bool
 p:operationsOCR	read/write	bool
@@ -4512,6 +4576,7 @@ p:stringPreview	read/write	QString
 p:stringSizeGlyphWaterfall	read/write	QString
 p:stringSizeTextWaterfall	read/write	QString
 p:stringSticker	read/write	QString
+p:tabCloseButtonLocation	read/write	int
 p:templateFont	read	QFont
 p:templateFontFamilyName	read	string
 p:templateFontId	read	int
@@ -4599,7 +4664,7 @@ m:propertyNames	propertyNames(): sorted snapshot of dynamic property keys
 m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -4650,7 +4715,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -4701,7 +4766,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -4755,7 +4820,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -4808,7 +4873,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -4818,7 +4883,7 @@ m:update	update()
 
 [class:flShape]
 t:flShape representation Constructors: flShape() flShape(flObject) flShape(flShapeData) flShape(flSticker) flShape(QImage) flShape(fgShape) flShape(flShapeBuilder)
-p:active,allSelectedData,boundingBox,brush,closedPath,contentLocked,contours,contoursCount,excluded,fl_transform,fontlab.flShape.active,fontlab.flShape.allSelectedData,fontlab.flShape.boundingBox,fontlab.flShape.brush,fontlab.flShape.closedPath,fontlab.flShape.contentLocked,fontlab.flShape.contours,fontlab.flShape.contoursCount,fontlab.flShape.excluded,fontlab.flShape.fl_transform,fontlab.flShape.hasBody,fontlab.flShape.hasChanges,fontlab.flShape.hasComponents,fontlab.flShape.hasContours,fontlab.flShape.hasGlobalAnchoring,fontlab.flShape.hasHistoryStates,fontlab.flShape.hasPath,fontlab.flShape.hasSmartAngle,fontlab.flShape.haveActiveShape,fontlab.flShape.haveClosed,fontlab.flShape.haveData,fontlab.flShape.haveUnclosed,fontlab.flShape.id,fontlab.flShape.image,fontlab.flShape.imagePtr,fontlab.flShape.includesList,fontlab.flShape.isChanged,fontlab.flShape.isComponent,fontlab.flShape.isComposite,fontlab.flShape.isEmpty,fontlab.flShape.isNull,fontlab.flShape.isPresent,fontlab.flShape.isReleased,fontlab.flShape.isUnbindedDependencies,fontlab.flShape.isUniform,fontlab.flShape.isValid,fontlab.flShape.name,fontlab.flShape.opacity,fontlab.flShape.openedPath,fontlab.flShape.pen,fontlab.flShape.refCnt,fontlab.flShape.selected,fontlab.flShape.shapeBuilder,fontlab.flShape.shapeData,fontlab.flShape.shapeType,fontlab.flShape.sticker,fontlab.flShape.transform,fontlab.flShape.type,hasBody,hasChanges,hasComponents,hasContours,hasGlobalAnchoring,hasHistoryStates,hasPath,hasSmartAngle,haveActiveShape,haveClosed,haveData,haveUnclosed,id,image,imagePtr,includesList,isChanged,isComponent,isComposite,isEmpty,isNull,isPresent,isReleased,isUnbindedDependencies,isUniform,isValid,name,opacity,openedPath,pen,refCnt,selected,shapeBuilder,shapeData,shapeType,sticker,transform,type
+p:active,allSelectedData,boundingBox,brush,closedPath,contentLocked,contours,contoursCount,excluded,fl_transform,fontlab.flShape.active,fontlab.flShape.allSelectedData,fontlab.flShape.boundingBox,fontlab.flShape.brush,fontlab.flShape.closedPath,fontlab.flShape.contentLocked,fontlab.flShape.contours,fontlab.flShape.contoursCount,fontlab.flShape.excluded,fontlab.flShape.fl_transform,fontlab.flShape.hasBody,fontlab.flShape.hasChanges,fontlab.flShape.hasComponents,fontlab.flShape.hasContours,fontlab.flShape.hasGlobalAnchoring,fontlab.flShape.hasHistoryStates,fontlab.flShape.hasPath,fontlab.flShape.hasSmartAngle,fontlab.flShape.haveActiveShape,fontlab.flShape.haveClosed,fontlab.flShape.haveData,fontlab.flShape.haveUnclosed,fontlab.flShape.id,fontlab.flShape.image,fontlab.flShape.imagePtr,fontlab.flShape.includesList,fontlab.flShape.isChanged,fontlab.flShape.isComponent,fontlab.flShape.isComposite,fontlab.flShape.isEmpty,fontlab.flShape.isNull,fontlab.flShape.isPresent,fontlab.flShape.isReleased,fontlab.flShape.isUnbindedDependencies,fontlab.flShape.isUniform,fontlab.flShape.isValid,fontlab.flShape.name,fontlab.flShape.opacity,fontlab.flShape.openedPath,fontlab.flShape.pen,fontlab.flShape.refCnt,fontlab.flShape.selected,fontlab.flShape.shapeBuilder,fontlab.flShape.shapeData,fontlab.flShape.shapeType,fontlab.flShape.sticker,fontlab.flShape.transform,fontlab.flShape.type,hasBody,hasChanges,hasComponents,hasContours,hasGlobalAnchoring,hasHistoryStates,hasPath,hasSmartAngle,haveActiveShape,haveClosed,haveData,haveUnclosed,id,image,imagePtr,includesList,isChanged,isComponent,isComposite,isEmpty,isNull,isPresent,isReleased,isUnbindedDependencies,isUniform,isValid,name,opacity,openedPath,pen,penParameters,refCnt,selected,shapeBuilder,shapeData,shapeType,sticker,transform,type
 p:active	read/write	bool
 p:allSelectedData	read/write	bool
 p:boundingBox	read	QRectF
@@ -4859,6 +4924,7 @@ p:name	read/write	object name
 p:opacity	read/write	double
 p:openedPath	read	QPainterPath
 p:pen	read/write	QPen
+p:penParameters	read/write	dict: stroke parameters (thickness, proportion, contrast, rotation, join, miter_limit, remove_overlap, cap0/cap1, cap_*0/1)
 p:refCnt	read	object references count
 p:selected	read/write	bool
 p:shapeBuilder	read/write	flShapeBuilder
@@ -4877,6 +4943,8 @@ m:__init__	x.__init__(...) initializes x; see help(type(x)) for signature
 m:activateBuilder	activateBuilder()
 m:addContour	addContour(flContour, check_duplicate=False, validate=True)
 m:addContours	addContours(list(flContour))
+m:addSmartCorner	bool addSmartCorner(flNode node, float radius=20, bool smooth=False) - add/update a live smart corner; negative radius creates an ink trap; edits the existing source node in place
+m:addSmartCorners	int addSmartCorners(float radius=20, bool smooth=False) - add live smart corners at applicable nodes, skip existing corners, return count
 m:appendAnchor	appendAnchor(flAnchor) | void appendAnchor(flNode node, flObject guideline)
 m:applyTransform	applyTransform([QTransform transform])
 m:assign	assign(fgShape)
@@ -4901,6 +4969,7 @@ m:decomposite	decomposite()
 m:eject	eject(flShape)
 m:ejectTo	list(flShape) ejectTo([bool clone =true[, bool apply_tx =true]])
 m:ensurePaths	ensurePaths()
+m:expandStroke	bool expandStroke([bool outer_only]) - replace the stroke with its filled outline
 m:findNode	flNode findNode(QString)
 m:flag	flag(uint f)
 m:getActiveComposite	flShape/Nothing getActiveComposite()
@@ -4944,7 +5013,7 @@ m:removeProperty	removeProperty('key')
 m:replaceInclude	replaceInclude(flShape old_shape, flShape new_shape)
 m:resetInkBox	resetInkBox()
 m:resetTransformationData	resetTransformationData()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:selectAllData	selectAllData()
 m:setFlag	setFlag(uint f [, bool value])
 m:setIncludes	setIncludes(list(flShape))
@@ -4953,6 +5022,7 @@ m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by
 m:setPropertyInt	setPropertyInt('key', value) - set int object property by 'key'
 m:setReflected	setReflected(bool, bool)
 m:simpleShape	bool simpleShape()
+m:smartCornerSource	flShape smartCornerSource() - editable source of a Smart Corners filter, self for plain outlines, null for unsupported/locked shapes
 m:tag	tag([string])
 m:unselectAllNodes	unselectAllNodes()
 m:update	update()
@@ -5008,7 +5078,7 @@ m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
 m:resetTransformationData	resetTransformationData()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setDestShape	setDestShape(flShape)
 m:setDestShapeData	setDestShapeData(flShapeData)
 m:setFlag	setFlag(uint f [, bool value])
@@ -5086,7 +5156,7 @@ m:removeChild	removeChild(flObject)
 m:removeContour	removeContour(flContour)
 m:removeProperty	removeProperty('key')
 m:resetTransformationData	resetTransformationData()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:sendToBack	bool sendToBack(flShape)
 m:sendToFront	bool sendToFront(flShape)
 m:setFlag	setFlag(uint f [, bool value])
@@ -5162,7 +5232,7 @@ m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
 m:replaceShape	replaceShape(flShape)
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -5250,7 +5320,7 @@ m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
 m:reset	reset()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -5315,7 +5385,7 @@ m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
 m:reset	reset()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -5387,7 +5457,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -5519,7 +5589,7 @@ m:removeFeature	removeFeature(QString feature)
 m:removeFeatures	removeFeatures()
 m:removeProperty	removeProperty('key')
 m:removedFromCanvas	removedFromCanvas()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setActiveGlyph	setActiveGlyph(flGlyphInfo)
 m:setAltPressed	setAltPressed(bool b[, bool redraw = true])
 m:setCheckMouseHoverNode	setCheckMouseHoverNode(bool)
@@ -5591,7 +5661,7 @@ m:release	release()
 m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
 m:setPropertyFloat	setPropertyFloat('key', value) - set float object property by 'key'
@@ -5701,7 +5771,7 @@ m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
 m:restoreCoordinates	restoreCoordinates()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:rotateBy	rotateBy(valueDegree[, QPointF origin=(0, 0)])
 m:round	round() - Round the node's coordinate
 m:scaleBy	scaleBy(valueXY | (valueX, valueY)[, QPointF origin=(0, 0)])
@@ -5808,7 +5878,7 @@ m:removeDecorator	void removeDecorator(flVisualItem)
 m:removeItem	void removeItem(flVisualItem)
 m:removeProperty	removeProperty('key')
 m:removedFromCanvas	removedFromCanvas()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
 m:select	select()
 m:setFlag	setFlag(uint f [, bool value])
 m:setProperty	setProperty('key', value) - set object property by 'key' or number
@@ -5858,6 +5928,7 @@ m:activatePrev	activatePrev()
 m:addFamilyMembers	bool addFamilyMembers(QList<flPackage> &packages[, bool match_subfamily = false])
 m:addPackage	addPackage(flPackage)
 m:attachCanvas	attachCanvas(flCanvas)
+m:autoSaveInProgress	bool autoSaveInProgress() - Return True while a package is being autosaved.
 m:blockUpdate	blockUpdate([int time = 2000])
 m:canvases	QList<flObject> canvases()
 m:changed	changed()
@@ -5911,7 +5982,8 @@ m:remove	remove([flObject])
 m:removeChild	removeChild(flObject)
 m:removeProperty	removeProperty('key')
 m:resetToolCursor	resetToolCursor()
-m:restoreHistoryState	restoreHistoryState(uint history_ix)
+m:restoreHistoryState	restoreHistoryState(uint history_ix): includes outline history on flGlyph
+m:resumeAutosave	resumeAutosave() - Resume autosave scheduling.
 m:saveProject	saveProject([QString]) | bool saveProject(QString, QList<fgFont>, QString ui_state
 m:setActiveCanvas	setActiveCanvas(flCanvas)
 m:setActiveSketchboard	setActiveSketchboard()
@@ -5947,6 +6019,7 @@ m:setToolText	setToolText()
 m:setToolTransform	setToolTransform()
 m:showFocus	bool showFocus()
 m:showSmallItems	bool showSmallItems()
+m:stopAutosave	stopAutosave() - Pause new autosaves. An active save continues. Call resumeAutosave() in a finally block.
 m:tag	tag([string])
 m:turnTextModeOff	turnTextModeOff()
 m:unblockUpdate	unblockUpdate()

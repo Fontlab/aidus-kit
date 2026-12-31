@@ -118,6 +118,22 @@ Assigning `shape.transform` replaces its existing placement. Preserve scale, rot
 
 Distinguish stored bounds from rendered ink bounds. Refresh the affected geometry before measuring edited results. Font y normally increases upward; `QRectF.top()` and `bottom()` follow numeric rectangle conventions. Use explicit minima/maxima rather than assuming “top” means the glyph's highest point. Bézier control-point bounds are not exact curve extrema.
 
+### Masks, bones and strokes
+
+Read `layer.shapes` for the outline, `layer.mask` for reference shapes and `layer.bones` for a skeleton with `shapes` and `metadata`. Inspect existing bones with `layer.bones` or `layer.getBonesLayer(False)`. A successful `layer.createBones()` replaces the skeleton, including manual edits.
+
+Assign a changed mask list or `fl.flLayerBones(shapes=shapes, metadata=metadata)` back to the layer after structural edits. Assignment copies shapes, so reacquire them afterward. A node on an attached shape is live. Assigning `layer.mask = []` preserves other legacy mask layer data. `clearMask()` can remove the legacy layer, and `clearBones()` clears skeleton metadata too.
+
+Through MCP, read `get_layer_geometry` and pass only the member being replaced to `set_layer_geometry`. Its VFJ representation uses `elements` where the Python value uses `shapes`. Retain `bones.metadata` and validate with `dry_run=True`. For individual nodes, pass the same `collection` (`outline`, `mask` or `bones`) to `get_glyph_nodes` and `edit_glyph_nodes`.
+
+Use `shape.penParameters` for a live stroke. `shape.expandStroke()` replaces it with filled contours and returns a boolean. Reinspect `shape.contours` afterward. For Smart Corners use `shape.smartCornerSource()` to locate the editable contour. A negative radius in `addSmartCorner` creates an ink trap. The MCP `smart_corner` operation requires an eligible source node and does not support bones.
+
+### Weight and serifs
+
+`package.addSerifs(["H"], style="smooth", output="components", dry_run=True)` previews terminal placements and skips. Inspect the result before applying. Component output may create reusable source glyphs.
+
+`package.changeWeight` changes the font immediately. Supply weight and/or contrast, or use independent `x` and `y` stem deltas in font units. The standalone `change_weight` MCP tool uses flat parameters. In a `run_actions` entry use `bones.weight` or `bones.offsets.x` and `bones.offsets.y`. Neither tool offers a general dry run. Specify glyph names and layer scope, then verify the affected layers.
+
 ## Components and live construction
 
 The supported component append form accepts one argument:
@@ -137,6 +153,8 @@ fl.flItems.notifyChangesApplied("Add component", [layer, glyph])
 `setGlyphComponents(components, width, package, colorize, flags=0)` replaces shape content. Its legacy tuples use `(name_id, transform, width_scale, use_anchors)`, unlike `addComponent`. `package.generateGlyph(...)` returns component data, not a guaranteed `(components, width)` pair.
 
 Groups and live builders can regenerate derived contours. Edit defining inputs where appropriate. Do not permanently edit generated outlines or detach shared sources without understanding the consequences.
+
+For a focused MCP edit, read `get_glyph` with `detail="construction"` and the exact layer name. Only live components with a `shape_index` can be targeted by `edit_glyph_components`. Each existing index refers to the original shape list and can occur once per batch. Pass the complete absolute matrix to `set_transform`. Preview the batch with `dry_run=True` and refresh indices after applying.
 
 ## Anchors, hints, masters, and metadata
 
@@ -158,6 +176,12 @@ After inserting a FontGate glyph through `flPackage.addGlyph`, reacquire the edi
 
 Keep editor mutations on the GUI thread. Reuse the application's Qt event loop; do not construct another `QApplication`. Do not retain borrowed events or painters after callbacks. Unregister callbacks/tools when reloading or closing them. Avoid font mutations inside paint callbacks.
 
+## Panels and tools
+
+For managed plugins use `from fontlab import extensions as ext`. Subclass `ext.Panel` with `build(self, ui)` or `ext.Tool` with `drag(self, gesture)`. Pass the classes to `ext.register(...)` in the same file. The [plugin reference](fontlab_plugin_api.json) gives parameter kinds, defaults, return values and callback lifetimes. Add `self` first when implementing a listed callback.
+
+For managed drags compute each frame from the original points. Use `gesture.selection` for selected nodes or declare whole contours with `gesture.target_contours(...)` in `begin_drag`. Use `target.set_points(...)` for movement. Structural edits with `target.replace_nodes(...)` need an explicit whole contour in a preview drag or a `ctx.edit(...)` command. Use the managed history mechanism and release targets when the edit ends.
+
 ## MCP from Python
 
 ```python
@@ -173,6 +197,10 @@ data = fontpr.call("get_glyph", font_id=int(package.fgId), glyph_name="A")
 ```
 
 Pass tool parameters by keyword. Failures raise `fontpr.Error`; stop dependent edits after a failure. JSON numbers can arrive as floats, so validate that indices are integral before conversion. `run_python` and `get_python_output` cannot be called recursively through `fontpr`.
+
+For OpenType work, [the feature preview example](../examples/preview_feature.py) shows how to reuse the current revision and target in one session. A preview compiles privately. Applying the reviewed proposal edits only Features source. Visual Lookups, compiled tables and the saved font have separate workflows. A full `set_features` or `set_lookups` replacement requires the matching getter’s version, revision and complete document.
+
+Inspect limits with `get_mcp_settings`. A Python deadline is cooperative and native calls can outlast it. Changes through `set_mcp_settings` persist globally for subsequent calls. They do not enable Python or extend an external client's timeout.
 
 For full-glyph changes, fetch writable `get_glyph` output, consult `get_vfj_schema`, modify only intended fields, use advertised `dry_run` support, commit, then read back. `set_glyph` replaces the whole glyph, including layers. Pass a dictionary, not `json.dumps(data)`. Construction summaries are not writable VFJ.
 

@@ -1,5 +1,5 @@
 {
-  "catalog_version": "1.0.0",
+  "catalog_version": "1.1.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "root": "glyph",
   "topics": {
@@ -68,7 +68,8 @@
       "title": "Glyph layer",
       "notes": [
         "Layer coordinates are font units. Layer name matching matters for component sources and masters.",
-        "Prefer edit_layer_hints, set_glyph_anchors and set_glyph_metrics for small focused edits. Full replacement preserves only supplied layers."
+        "Prefer edit_layer_hints, set_glyph_anchors and set_glyph_metrics for small focused edits. Full replacement preserves only supplied layers.",
+        "Use get_layer_geometry and set_layer_geometry for mask.elements and bones.elements plus bones.metadata. Use collection=mask or bones on the indexed node tools for local edits."
       ],
       "examples": [
         {
@@ -408,7 +409,11 @@
     "stroke": {
       "title": "Expanded stroke parameters",
       "notes": [
-        "Keep stroke properties consistent with element.pen. Unspecified values use native PenParameters defaults."
+        "Keep stroke properties consistent with element.pen. Omitted caps, joins, miter limit and thickness inherit the enabled pen’s settings.",
+        "proportion is the percentage of thickness on the left of the path direction: 0 is entirely right, 50 centered, 100 entirely left. Reversing the path at the same proportion swaps the geometric side.",
+        "QPen-backed strokes use pen.penMiterLimit (fresh QPen default 2); native PenParameters defaults to 3. Set both representations consistently for reproducible imports. Native miter tips are clipped at the limit times the local side width (half thickness only for a centered circular stroke).",
+        "Python can edit live strokes directly with flShape.penParameters and expand them in place with flShape.expandStroke(), which returns a boolean. Read shape.contours afterward; shape.inkBox() measures live stroke geometry using the preview approximation, while shape.boundingBox is symmetrically padded.",
+        "MCP run_actions supports add_stroke, expand_stroke, and remove_stroke with explicit glyph_names and layer_mode. flatten_glyph does not expand strokes."
       ],
       "examples": [
         {
@@ -883,7 +888,7 @@
           }
         }
       },
-      "additionalProperties": true,
+      "additionalProperties": false,
       "description": "VFJ glyph payload for set_glyph",
       "x-native-notes": [
         "This is the glyph object, not a font document or {glyph:...} wrapper. Use full get_glyph output as the edit base; construction summaries use different names and cannot be written.",
@@ -937,6 +942,36 @@
         "metricsWidth": {
           "type": "string",
           "description": "Width expression."
+        },
+        "mask": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/element"
+              }
+            }
+          },
+          "description": "Local reference artwork owned by this layer. Older fonts can store this artwork on a separate mask layer linked by name."
+        },
+        "bones": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/element"
+              }
+            },
+            "metadata": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "description": "Editable centerline strokes and recovery settings. Each element must be a plain contour shape. Per-stroke properties belong on the element and recovery settings belong in bones.metadata."
         },
         "elements": {
           "type": "array",
@@ -1079,11 +1114,12 @@
           }
         }
       },
-      "additionalProperties": true,
+      "additionalProperties": false,
       "description": "Glyph layer",
       "x-native-notes": [
         "Layer coordinates are font units. Layer name matching matters for component sources and masters.",
-        "Prefer edit_layer_hints, set_glyph_anchors and set_glyph_metrics for small focused edits. Full replacement preserves only supplied layers."
+        "Prefer edit_layer_hints, set_glyph_anchors and set_glyph_metrics for small focused edits. Full replacement preserves only supplied layers.",
+        "Use get_layer_geometry and set_layer_geometry for mask.elements and bones.elements plus bones.metadata. Use collection=mask or bones on the indexed node tools for local edits."
       ]
     },
     "element": {
@@ -1109,6 +1145,11 @@
             "tx": {
               "$ref": "#/$defs/transform",
               "description": "Legacy element transform alias."
+            },
+            "metadata": {
+              "type": "object",
+              "description": "Optional Bones stroke role, nominal width, self-return and junction stations.",
+              "additionalProperties": true
             },
             "pen": {
               "$ref": "#/$defs/pen"
@@ -1186,7 +1227,7 @@
               "description": "Legacy object version."
             }
           },
-          "additionalProperties": true,
+          "additionalProperties": false,
           "description": "Positioned element in a layer or group"
         },
         {
@@ -1702,6 +1743,10 @@
               "type": "string",
               "description": "Two space-separated numbers in layer/element font units: \"x y\". NOT an array or {x,y}.",
               "pattern": "^\\s*[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?\\s+[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?\\s*$"
+            },
+            "variationAnchorBinding": {
+              "type": "string",
+              "description": "Native binding for the variable anchor. Preserve it when replacing layer artwork."
             },
             "shapeBound": {
               "type": "boolean",
@@ -2261,7 +2306,7 @@
         },
         "penIsCosmetic": {
           "type": "boolean",
-          "description": "Legacy cosmetic flag; native reader forces false."
+          "description": "Cosmetic pens keep a constant on-screen width. Zero-width pens are implicitly cosmetic."
         }
       },
       "additionalProperties": false,
@@ -2279,15 +2324,36 @@
         },
         "proportion": {
           "type": "number",
-          "description": "Stroke proportion in percent; default 50."
+          "description": "Share of thickness on the left of the path direction, in percent; default 50. Reversing the path swaps the geometric side."
         },
         "contrast": {
           "type": "number",
           "description": "Contrast in percent; default 100."
         },
+        "rotation": {
+          "type": "number",
+          "description": "Nib rotation in degrees."
+        },
+        "tolerance": {
+          "type": "number",
+          "description": "Stroke approximation tolerance."
+        },
+        "dash_pattern": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "Alternating dash and gap lengths in pen widths for a custom Qt pen. Supply complete pairs."
+        },
+        "dash_offset": {
+          "type": "number",
+          "description": "Starting offset in the custom dash pattern, in pen widths."
+        },
         "miter_limit": {
           "type": "number",
-          "description": "Miter limit."
+          "description": "Native local-side-width miter limit; PenParameters default 3, fresh QPen default 2. For QPen-backed elements keep pen.penMiterLimit consistent. Excess tips are clipped."
         },
         "remove_overlap": {
           "type": "boolean",
@@ -2341,7 +2407,14 @@
       "additionalProperties": true,
       "description": "Expanded stroke parameters",
       "x-native-notes": [
-        "Keep stroke properties consistent with element.pen. Unspecified values use native PenParameters defaults."
+        "Keep stroke properties consistent with element.pen. Omitted caps, joins, miter limit and thickness inherit the enabled pen’s settings."
+      ],
+      "notes": [
+        "Keep stroke properties consistent with element.pen. Omitted caps, joins, miter limit and thickness inherit the enabled pen’s settings.",
+        "proportion is the percentage of thickness on the left of the path direction: 0 is entirely right, 50 centered, 100 entirely left. Reversing the path at the same proportion swaps the geometric side.",
+        "QPen-backed strokes use pen.penMiterLimit (fresh QPen default 2); native PenParameters defaults to 3. Set both representations consistently for reproducible imports. Native miter tips are clipped at the limit times the local side width (half thickness only for a centered circular stroke).",
+        "Python can edit live strokes directly with flShape.penParameters and expand them in place with flShape.expandStroke(), which returns a boolean. Read shape.contours afterward; shape.inkBox() measures live stroke geometry using the preview approximation, while shape.boundingBox is symmetrically padded.",
+        "MCP run_actions supports add_stroke, expand_stroke, and remove_stroke with explicit glyph_names and layer_mode. flatten_glyph does not expand strokes."
       ]
     },
     "gradient": {

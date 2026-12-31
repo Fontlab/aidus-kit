@@ -4,6 +4,10 @@
     "label": "3D Extrude"
   },
   {
+    "id": "add_default_anchors",
+    "label": "Add default anchors"
+  },
+  {
     "id": "add_ink_traps",
     "label": "Add ink traps"
   },
@@ -20,12 +24,24 @@
     "label": "Add smart corners"
   },
   {
+    "id": "add_stroke",
+    "label": "Add Stroke"
+  },
+  {
     "id": "adjust_by_variation",
     "label": "adjust by variation"
   },
   {
+    "id": "adjust_font_dimensions",
+    "label": "adjust font dimensions"
+  },
+  {
     "id": "adjust_metrics",
     "label": "Adjust metrics"
+  },
+  {
+    "id": "adjust_serifs",
+    "label": "adjust serifs"
   },
   {
     "id": "adjust_stems",
@@ -120,6 +136,10 @@
     "label": "Engrave"
   },
   {
+    "id": "expand_stroke",
+    "label": "Expand Stroke"
+  },
+  {
     "id": "flatten_components",
     "label": "Flatten Components"
   },
@@ -130,6 +150,10 @@
   {
     "id": "font_audit",
     "label": "FontAudit"
+  },
+  {
+    "id": "gaussian_blur",
+    "label": "Gaussian Blur"
   },
   {
     "id": "harmonize",
@@ -154,6 +178,10 @@
   {
     "id": "oblique",
     "label": "Oblique"
+  },
+  {
+    "id": "smart_scale",
+    "label": "Optical scale"
   },
   {
     "id": "convert_genius",
@@ -212,8 +240,16 @@
     "label": "Remove smart corners"
   },
   {
+    "id": "remove_stroke",
+    "label": "Remove Stroke"
+  },
+  {
     "id": "tth_reset",
     "label": "Remove TT hints"
+  },
+  {
+    "id": "rename_anchors",
+    "label": "Rename anchors"
   },
   {
     "id": "rotate",
@@ -233,10 +269,6 @@
   },
   {
     "id": "scribble",
-    "label": "Scribble"
-  },
-  {
-    "id": "warp",
     "label": "Scribble"
   },
   {
@@ -284,7 +316,15 @@
     "label": "TT autohint"
   },
   {
+    "id": "tth_append_hints",
+    "label": "tth append hints"
+  },
+  {
     "id": "unlink_metrics",
     "label": "Unlink metrics"
+  },
+  {
+    "id": "warp",
+    "label": "Warp"
   }
 ]

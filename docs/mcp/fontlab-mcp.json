@@ -49,7 +49,7 @@
       "Keep one request in flight per bridge process. Do not send JSON-RPC batch arrays.",
       "No resources/prompts/subscriptions/structuredContent/outputSchema are advertised. tools.listChanged is false.",
       "notifications/cancelled is ignored; a timeout or disconnect does not roll back or reliably cancel an operation.",
-      "Bridge connection timeout is 5 seconds; each socket read wait is 60 seconds. Use your own bounded outer deadline.",
+      "Bridge connection timeout is 5 seconds. Its total response wait is max(60, ceil(python_timeout_seconds)+5) seconds, refreshed before each Python call. External clients may impose their own deadlines.",
       "External clients are not shown Chat per-tool confirmations. Enabled, authenticated clients have Python, file-write, preference and font-edit access.",
       "Turning the preference off closes the listener and existing sessions. Built-in Chat/fontpr remain available.",
       "Token permissions do not protect against another process running as the same user with access to the token file. Do not log or put tokens in prompts."
@@ -112,7 +112,7 @@
     "Prefer focused getters/setters and construction tools. Use run_actions for whole glyphs; run_python/fontpr for explicitly requested Python or edits not expressible by focused tools.",
     "Use basic glyph summaries first. Page results and filter exactly; do not request full VFJ merely to count contours.",
     "Read before replacing; get_glyph full VFJ must be preserved except intended edits when passed to set_glyph.",
-    "Preflight build_glyph with dry_run. Only set replace:true after inspecting the target.",
+    "Use build_glyph dry_run when a staged preview is needed to assess the result. Only set replace:true after inspecting the target.",
     "Re-read affected state after every mutation. Do not reuse cached read evidence after writes.",
     "Use explicit output paths and default overwrite:false for batch copies. Verify the destination, then close only fonts owned by the batch.",
     "No global transaction or universal MCP undo tool exists. Keep backups for destructive workflows. Preserve failed fonts for inspection.",
@@ -130,7 +130,7 @@
     },
     {
       "id": "blocking",
-      "detail": "Python 5-second tracing is cooperative and cannot interrupt a blocked C++/extension call. A bridge timeout does not prove an operation stopped."
+      "detail": "Python tracing (5 seconds by default, configurable with set_mcp_settings) is cooperative and cannot interrupt a blocked C++/extension call. A bridge timeout does not prove an operation stopped."
     }
   ],
   "data_models": {
@@ -163,7 +163,8 @@
       "auto_layer": "boolean",
       "advance_width": "number",
       "anchors": "[{name,x,y,expression_x,expression_y,cloud_enabled,mark_enabled}]",
-      "components": "[{glyph_name,transform:[m11,m12,m21,m22,dx,dy],layer_name?:string}]"
+      "components": "[{glyph_name,transform:[m11,m12,m21,m22,dx,dy],layer_name?:string,shape_index?:integer}]",
+      "direction": "ltr or rtl"
     },
     "transform": "Qt affine order: x′=m11*x+m21*y+dx; y′=m12*x+m22*y+dy.",
     "font_metrics": "package_id, master, masters[], upm, ascender, descender, x_height, cap_height, line_gap, italic_angle, weight, width, underline_position, underline_thickness.",
@@ -195,7 +196,7 @@
       "Inspect source and target construction in the exact master layer.",
       "Ensure explicit anchors exist, or patch source anchors.",
       "build_glyph(...,dry_run:true); inspect staged result.",
-      "build_glyph(...,replace:true only if intentionally replacing); re-read construction and bounds.",
+      "build_glyph(...,replace:true only if intentionally replacing); verify from its returned state and read only missing facts.",
       "Creating a ligature glyph does not add GSUB substitutions."
     ],
     "preferences": [
@@ -212,7 +213,7 @@
       "Print compact verification summaries. Do not assume Python variables persist across separate calls."
     ],
     "nodes": [
-      "get_active_glyphs to resolve the current glyph name; get_glyph_nodes to inspect its exact layer.",
+      "get_current_glyphs to resolve the current glyph name; get_glyph_nodes to inspect its exact layer.",
       "Use shape-local coordinates, including handles. geometry can calculate vectors and split/evaluate Beziers.",
       "edit_glyph_nodes with a small sequential batch; use descending original indices for insertions/deletions. Optional dry_run previews the result.",
       "Read back changed contours and verify the requested displacement. No Python opt-in is needed."
@@ -227,9 +228,112 @@
       "Resolve the glyph and exact layer, then get_layer_hints. Use these stored hints rather than glyph-summary preview stems.",
       "Build a compact edit_layer_hints batch; inspect driven fields before explicitly detaching a hint. dry_run previews without applying.",
       "Verify the returned records or read subsequent pages with get_layer_hints. Keep font-level hinting zones/stem tables and TrueType instructions separate."
+    ],
+    "feature_edit": [
+      "Call get_feature_context with the font_id and tag or lookup. Use the returned target_id and revision in the same session.",
+      "Send only the replacement body or range to preview_feature_edit. Include expected changes and unchanged controls in samples. Review the diff, warnings and checks. Use shape_feature_text with the proposal_id to add checks.",
+      "If apply_blocked is true, resolve the pending draft and start again. On a stale revision or proposal, retrieve fresh context and preview again.",
+      "For a requested edit, pass the same font_id, revision and proposal_id to apply_feature_edit once. Verify changed and verified_source.",
+      "Only for requested publication, pass compile_revision as the revision argument to compile_features. Inspect get_opentype_tables for stored results. Saving is separate."
+    ],
+    "components": [
+      "Read get_glyph with detail=construction on the exact layer. Use original shape_index values for editable components.",
+      "Preview edit_glyph_components with dry_run=true. Supply an absolute matrix for set_transform. Target each existing shape at most once.",
+      "Apply the reviewed operations to the same layer and read the construction again. Indices can change."
     ]
   },
   "tools": [
+    {
+      "name": "get_mcp_settings",
+      "description": "Read global MCP Python execution settings, allowed ranges, defaults, and read-only transport settings. Includes the cooperative Python time budget, source/output character limits and retained output-log capacity. Does not expose authentication tokens or grant Python permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "effect": "read",
+      "result": "{settings,constraints,transport,output_log_entry_limit_chars,note}",
+      "notes": [
+        "Reads the effective global MCP settings, defaults, ranges and read-only transport state. It never returns authentication tokens.",
+        "Python timeout is cooperative, not a hard interruption of native calls. Transport response waiting is derived from the Python budget; an external client can still impose a shorter deadline."
+      ],
+      "examples": [
+        {
+          "purpose": "Read execution limits and ranges",
+          "arguments": {}
+        }
+      ]
+    },
+    {
+      "name": "set_mcp_settings",
+      "description": "Validate and persist a partial patch of global MCP settings. Applies to subsequent calls without restart; outside font Undo. python_timeout_seconds is 0.1..3600 (default 5). Python deadlines cannot interrupt blocked native calls. The matching bridge adjusts its response wait automatically. Does not change Python permission or enable/disable external access. Read get_mcp_settings for current values and constraints.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "patch": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "python_timeout_seconds": {
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 3600,
+                "description": "Cooperative execution budget in seconds. Default 5."
+              },
+              "python_source_limit_chars": {
+                "type": "integer",
+                "minimum": 1024,
+                "maximum": 1048576,
+                "description": "Maximum Python source characters per call. Default 32768."
+              },
+              "python_output_limit_chars": {
+                "type": "integer",
+                "minimum": 1024,
+                "maximum": 1048576,
+                "description": "Maximum captured characters per stdout/stderr stream. Default 65536."
+              },
+              "python_output_log_entries": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2000,
+                "description": "Retained output-log entries. Default 200; each entry retains at most 8192 characters. Reductions trim existing history immediately."
+              }
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "patch"
+        ]
+      },
+      "effect": "persist global MCP settings; outside font Undo",
+      "result": "Same effective settings and constraints as get_mcp_settings after persistence",
+      "notes": [
+        "patch accepts python_timeout_seconds (0.1..3600, default 5), python_source_limit_chars (1024..1048576, default 32768), python_output_limit_chars (1024..1048576 per stream, default 65536) and python_output_log_entries (1..2000, default 200).",
+        "The entire patch validates before any settings change. Unknown and read-only keys are rejected. Changes apply on subsequent calls without restart; lowering log capacity also trims retained entries.",
+        "These settings do not grant Chat Python permission, alter authentication, enable external clients, or change fonts. The matching bridge refreshes its response wait before each Python run, including settings changed by another client."
+      ],
+      "examples": [
+        {
+          "purpose": "Allow a 30-second Python run",
+          "arguments": {
+            "patch": {
+              "python_timeout_seconds": 30
+            }
+          }
+        },
+        {
+          "purpose": "Increase output capacity and retained history",
+          "arguments": {
+            "patch": {
+              "python_output_limit_chars": 131072,
+              "python_output_log_entries": 500
+            }
+          }
+        }
+      ]
+    },
     {
       "name": "get_preferences",
       "description": "Read FontLab application preferences without an open font. Returns exact keys, values and types. Search keys with query or select exact keys. Credentials and unsupported value types are excluded. Use explain for preference meaning and allowed values.",
@@ -690,6 +794,690 @@
       ]
     },
     {
+      "name": "get_feature_context",
+      "description": "Start here for focused OpenType edits or explanations. Reads pending Features text and diagnostics without publishing. Without a tag lists owners. A tag or lookup returns target_id, exact editable body, nearby scope and dependencies. A missing tag targets a new feature. Use preview_feature_edit then apply_feature_edit for requested edits.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "font_id": {
+            "type": "integer",
+            "description": "Open font id, default active."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Four-character tag or prefix. Omit for a global lookup search."
+          },
+          "lookup": {
+            "type": "string",
+            "description": "Exact name of a unique lookup, optionally within tag."
+          },
+          "selection": {
+            "type": "boolean",
+            "description": "Use the current Features editor selection instead of tag, lookup or offsets."
+          },
+          "occurrence": {
+            "type": "integer",
+            "description": "Zero-based feature occurrence for a repeated tag."
+          },
+          "start": {
+            "type": "integer",
+            "description": "Optional UTF-16 offset within body, excluding braces. Use start=end=length to append."
+          },
+          "end": {
+            "type": "integer",
+            "description": "Exclusive end. Supply both offsets for a selection or Prefix edit. Read at most 12000 units."
+          },
+          "section": {
+            "type": "string",
+            "description": "summary (default), owners, classes, lookups, glyphs (Unicode and export eligibility) or decisions (native rule candidates for tag)."
+          },
+          "filter": {
+            "type": "string",
+            "description": "Literal case-sensitive substring filter on section records."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Continue from next_offset, default 0."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "1..200 records, default 60."
+          }
+        },
+        "additionalProperties": false
+      },
+      "effect": "read only",
+      "result": "{font_id,revision,master,draft,original,target?,restriction?,apply_blocked?,records,omitted,next_offset?}",
+      "notes": [
+        "Use the feature body without its braces, a named lookup body or a new tag. start and end are half-open UTF-16 offsets relative to that body. For prefix supply an explicit range. Alternatively, selection=true targets the current editable selection. A protected or oversized body has no target_id. Read a smaller selection using the returned length.",
+        "The summary includes relevant dependencies and native automatic decisions. Page records with next_offset. Missing glyphs and export exclusions can be checked with section=glyphs. An invalid original can still be repaired.",
+        "Keep the same session and revision for all targets in a proposal. A change to the font or draft requires fresh context. A pending draft blocks Apply."
+      ],
+      "examples": [
+        {
+          "purpose": "Inspect existing or proposed stylistic set",
+          "arguments": {
+            "font_id": 101,
+            "tag": "ss01"
+          }
+        },
+        {
+          "purpose": "Find existing stylistic set alternates",
+          "arguments": {
+            "font_id": 101,
+            "section": "glyphs",
+            "filter": ".ss01",
+            "limit": 20
+          }
+        }
+      ]
+    },
+    {
+      "name": "preview_feature_edit",
+      "description": "Compile scoped OpenType changes privately. Return proposal_id, diff, warnings and test results. Include positive and unchanged controls where possible. Correct compilation/check failures without weakening assertions. For an edit request call apply_feature_edit with the reviewed proposal. No font mutation or publication.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "font_id": {
+            "type": "integer",
+            "description": "From get_feature_context."
+          },
+          "revision": {
+            "type": "string",
+            "description": "From get_feature_context in this session."
+          },
+          "edits": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "target_id",
+                "text"
+              ],
+              "properties": {
+                "target_id": {
+                  "type": "string",
+                  "description": "Exact target from context."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Replacement body or selection only, without enclosing feature, markers or includes."
+                }
+              }
+            }
+          },
+          "samples": {
+            "type": "array",
+            "description": "Up to 16 runs as for shape_feature_text. Example: [{text:'A',script:'latn',expect:{unchanged:true}}]. Required expectations block Apply on failure."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "font_id",
+          "revision",
+          "edits"
+        ]
+      },
+      "effect": "read only, stages a private proposal",
+      "result": "{status,proposal_id,revision,changed_owners,original,candidate,checks,apply_blocked,diff?,diff_omitted?,published:false}",
+      "notes": [
+        "Supply 1–16 distinct nonoverlapping ranges from context. Replace just their contents. An empty replacement deletes a selection. Use start=end=length to append to an existing body. Do not send feature wrappers or generator markers. Each replacement is limited to 128 KiB and the request to 256 KiB.",
+        "The native compiler checks the complete current draft plus the changes in isolation. Provide samples using the shape_feature_text contract, including unchanged controls. compile_failed, missing_glyph and check_failed leave the font untouched. Correct the cause and preserve the original assertions.",
+        "Inspect warnings and exact changes before applying. Large diffs remain in the local review. A new preview supersedes the last one. No Python or file exchange is needed."
+      ],
+      "examples": [
+        {
+          "purpose": "Add rules to the end of ss01",
+          "arguments": {
+            "font_id": 101,
+            "revision": "<get_feature_context revision>",
+            "edits": [
+              {
+                "target_id": "<insertion target_id>",
+                "text": "  script arab;\n  sub beh.init by beh.init.ss01;\n"
+              }
+            ],
+            "samples": [
+              {
+                "text": "بب",
+                "script": "arab",
+                "direction": "rtl",
+                "expect": {
+                  "require": [
+                    "beh.init.ss01"
+                  ]
+                }
+              },
+              {
+                "text": "A",
+                "script": "latn",
+                "expect": {
+                  "unchanged": true
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "shape_feature_text",
+      "description": "Test one-script runs against private original and optional proposed FEA. Returns visual glyphs, logical clusters, advances, offsets and feature off/on controls. Additional proposal assertions are retained for Apply. No publication.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "font_id": {
+            "type": "integer",
+            "description": "From get_feature_context."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Current focused revision."
+          },
+          "proposal_id": {
+            "type": "string",
+            "description": "Optional proposal from this session."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Target feature, required unless inferred from proposal or specified per sample."
+          },
+          "samples": {
+            "type": "array",
+            "description": "1..16 objects with text or glyphs:[names] (1..128), optional tag, script (arab/latn), language (OT tag), direction (auto/ltr/rtl), features:{tag:0..65535} (target defaults on), expect:{glyphs:[exact visual names],require:[names],forbid:[names],unchanged:true vs original,same_as_off:true,positions:[[xAdvance,yAdvance,xOffset,yOffset]],tolerance:units}. Omit expect for preview only."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "font_id",
+          "revision",
+          "samples"
+        ]
+      },
+      "effect": "read only",
+      "result": "{status,original,candidate,checks,master,revision,proposal_id?}",
+      "notes": [
+        "Use one script run per sample. Choose Unicode text or glyph names. Results are in visual order. Clusters are logical Unicode scalar or glyph indices. Positions are in font units. The off control explicitly sets the target to zero while preserving other default features.",
+        "Give tag on the request or each sample unless the proposal implies one. Set features to an object mapping tags to integers. expect may assert exact glyphs, require or forbid names, unchanged from original, same_as_off, or positions as [xAdvance,yAdvance,xOffset,yOffset] per glyph with optional integer tolerance.",
+        "At most 16 samples of 128 UTF-16 units or glyphs per proposal. Additional checks stay attached. An unmet required assertion invalidates the proposal. preview_only and unavailable do not establish correctness."
+      ],
+      "examples": [
+        {
+          "purpose": "Verify the existing Latin alternate",
+          "arguments": {
+            "font_id": 101,
+            "revision": "<get_feature_context revision>",
+            "proposal_id": "<preview_feature_edit proposal_id>",
+            "samples": [
+              {
+                "text": "A",
+                "script": "latn",
+                "expect": {
+                  "glyphs": [
+                    "A.ss01"
+                  ],
+                  "unchanged": true
+                }
+              }
+            ]
+          }
+        },
+        {
+          "purpose": "Inspect default-feature behavior",
+          "arguments": {
+            "font_id": 101,
+            "revision": "<get_feature_context revision>",
+            "tag": "calt",
+            "samples": [
+              {
+                "text": "AB",
+                "features": {
+                  "calt": 0
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "apply_feature_edit",
+      "description": "Apply exactly one validated preview_feature_edit after review. One undoable source change only. Preserve Lookups and published tables. Use compile_revision with compile_features only if explicitly asked to publish. Never retry a declined or stale edit by replacing whole source.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "font_id": {
+            "type": "integer",
+            "description": "Same open font."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Same get_feature_context revision."
+          },
+          "proposal_id": {
+            "type": "string",
+            "description": "Single-use preview ID in this session, expires after ten minutes."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "font_id",
+          "revision",
+          "proposal_id"
+        ]
+      },
+      "effect": "one undoable Features source edit",
+      "result": "{status,changed,changed_owners,target_ids,verified_source,revision,compile_revision,published:false}",
+      "notes": [
+        "Supply only the three values from a reviewed proposal. Single-use, restricted to the same session and open font. The preview expires after ten minutes. stale_revision or stale_proposal requires a fresh review.",
+        "No-op edits create no history. Published tables and visual Lookups are preserved. For explicitly requested publication pass compile_revision to compile_features. Save separately."
+      ],
+      "examples": [
+        {
+          "purpose": "Apply an accepted preview",
+          "arguments": {
+            "font_id": 101,
+            "revision": "<get_feature_context revision>",
+            "proposal_id": "<preview_feature_edit proposal_id>"
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_features",
+      "description": "Read complete Features panel source as data:{text:string}, with a revision covering source, shared classes and glyph order. Prefer get_feature_context for scoped edits or analysis. Optional file exchange writes the data object as UTF-8 JSON or the source as .fea text. Does not decompile or compile tables.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "font_id": {
+            "type": "number",
+            "description": "Optional font id."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Optional font name match."
+          },
+          "output_path": {
+            "type": "string",
+            "description": "Optional absolute export file path."
+          },
+          "format": {
+            "type": "string",
+            "description": "json (default) or fea. fea requires output_path."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace an existing output file; default false."
+          }
+        },
+        "additionalProperties": false
+      },
+      "effect": "read; optional file export",
+      "result": "{version,font_id,revision,data:{text}} or {version,font_id,revision,data_path,format,size}",
+      "notes": [
+        "Reads the Features panel source without decompiling binaries. Revision covers source, shared OpenType classes, glyph order and open-font identity.",
+        "output_path exports either data:{text} as a data-only JSON object, or plain UTF-8 FEA when format=fea. Keep version and revision separately for set_features. Existing files require overwrite:true."
+      ],
+      "examples": [
+        {
+          "purpose": "Read Features source",
+          "arguments": {
+            "font_id": 101
+          }
+        },
+        {
+          "purpose": "Export source file",
+          "arguments": {
+            "font_id": 101,
+            "output_path": "/tmp/font-features.fea",
+            "format": "fea"
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_features",
+      "description": "Replace the entire Features document from data:{text:string} or a local JSON/.fea file. For individual features use get_feature_context and preview_feature_edit. Requires version 1 and the get_features revision. By default compile-validates a detached candidate before one undoable source edit; retains current compiled tables and visual Lookups. validate:false explicitly permits draft source. Does not publish compiled tables; use compile_features.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "font_id": {
+            "type": "number",
+            "description": "Optional font id."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Optional font name match."
+          },
+          "version": {
+            "type": "integer",
+            "description": "Must be 1."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Revision from get_features."
+          },
+          "data": {
+            "type": "object",
+            "description": "Exactly {text:string}, the complete Features source, not a patch."
+          },
+          "data_path": {
+            "type": "string",
+            "description": "Absolute UTF-8 JSON or .fea file path instead of data; maximum 64 MiB."
+          },
+          "format": {
+            "type": "string",
+            "description": "File format: json (default) or fea."
+          },
+          "validate": {
+            "type": "boolean",
+            "description": "Compile-validate before editing; default true. false permits drafts without compilation validation."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Validate/prepare without editing; default false."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "revision"
+        ]
+      },
+      "effect": "one undoable Features source replacement; compiled tables preserved",
+      "result": "{status,changed,validated,compiled:false,warnings,revision}",
+      "notes": [
+        "Supply exactly one of data:{text:string} or data_path; all source is replaced, including the common prefix. JSON files contain only the data object. FEA files must be valid UTF-8.",
+        "Default validate:true compiles an isolated candidate with Classes panel data before editing. Failed validation leaves the font unchanged. This checks serialization too, so existing compiler limits also apply.",
+        "validate:false explicitly permits draft text, useful when a large imported font exceeds compiler limits. dry_run prevents commits; validated reports whether compilation validation actually ran.",
+        "Compiled tables and visual Lookups are retained. Call compile_features separately to publish a build; save_font persists source. Re-read after edits because native source formatting may normalize."
+      ],
+      "examples": [
+        {
+          "purpose": "Validate edited source without changing font",
+          "arguments": {
+            "font_id": 101,
+            "version": 1,
+            "revision": "<get_features revision>",
+            "data": {
+              "text": "languagesystem DFLT dflt;\nfeature kern { pos space -17; } kern;\n"
+            },
+            "dry_run": true
+          }
+        },
+        {
+          "purpose": "Apply FEA file",
+          "arguments": {
+            "font_id": 101,
+            "version": 1,
+            "revision": "<get_features revision>",
+            "data_path": "/tmp/font-features.fea",
+            "format": "fea"
+          }
+        }
+      ]
+    },
+    {
+      "name": "compile_features",
+      "description": "Compile current Features text with Classes panel data, then publish GSUB/GPOS/GDEF as one undoable change. On failure retain source and the last good tables. Does not regenerate visual Lookups. Returns compiler warnings. dry_run validates and reports candidate table sizes/hashes without publishing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "font_id": {
+            "type": "number",
+            "description": "Optional font id."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Optional font name match."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Required current get_features revision; rejects stale source/classes/glyph order."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Compile without publishing; default false."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "revision"
+        ]
+      },
+      "effect": "undoable publication of compiled GSUB/GPOS/GDEF; dry_run is read-only",
+      "result": "{status,published,warnings,tables:[{tag,size,sha256}],revision}",
+      "notes": [
+        "Uses current Features text plus Classes panel data. Requires the current get_features revision. Compiles in isolation and commits only after success, preserving last good tables on failure.",
+        "dry_run:true reports candidate tables and warnings without publishing or creating Undo. Successful publication is one Undo command and does not regenerate visual Lookups.",
+        "Empty source deliberately compiles to empty layout tables. Compiler warnings are returned as text. Existing compiler limits apply; the MCP tool does not bypass them."
+      ],
+      "examples": [
+        {
+          "purpose": "Validate current source",
+          "arguments": {
+            "font_id": 101,
+            "revision": "<get_features revision>",
+            "dry_run": true
+          }
+        },
+        {
+          "purpose": "Compile and publish current source",
+          "arguments": {
+            "font_id": 101,
+            "revision": "<get_features revision>"
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_opentype_tables",
+      "description": "Inspect stored OpenType table bytes: tags, byte counts and SHA-256 hashes. These are last stored/published bytes, not a fresh font export; uncompiled Features/Lookups edits are not included. Optional base64 data or JSON file export; binary export requires exactly one tag. Never compiles or modifies the font.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "font_id": {
+            "type": "number",
+            "description": "Optional font id."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Optional font name match."
+          },
+          "tags": {
+            "type": "array",
+            "description": "Optional array of exact four-byte table tags, e.g. GSUB, GPOS, GDEF. Omit to list all stored tables; missing requested tags are errors."
+          },
+          "include_data": {
+            "type": "boolean",
+            "description": "Include base64 bytes; default false inline, true for JSON file export."
+          },
+          "output_path": {
+            "type": "string",
+            "description": "Optional absolute output file path."
+          },
+          "format": {
+            "type": "string",
+            "description": "json (default) or binary. binary requires output_path and exactly one selected table tag."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace an existing export file; default false."
+          }
+        },
+        "additionalProperties": false
+      },
+      "effect": "read; optional file export",
+      "result": "{version,font_id,source:\"stored\",tables:[{tag,size,sha256,data_base64?}],output_path?,format?}",
+      "notes": [
+        "Lists raw tables currently stored in the font, not custom-table XML definitions and not a fresh font export. Tables can be absent if they have never been stored/published.",
+        "Without tags, lists all stored tables. Explicit absent tags are errors. Default inline response contains metadata only; include_data:true adds base64.",
+        "JSON output_path defaults to including base64 table data in the file; the tool response omits base64 to stay compact. format:binary requires exactly one explicit tag and output_path, and writes exact raw bytes.",
+        "Never compiles or edits the font; use compile_features first when fresh Features-generated GSUB/GPOS/GDEF bytes are wanted. Source changes alone do not update stored tables."
+      ],
+      "examples": [
+        {
+          "purpose": "Inspect all stored table sizes and hashes",
+          "arguments": {
+            "font_id": 101
+          }
+        },
+        {
+          "purpose": "Export compiled layout data as JSON",
+          "arguments": {
+            "font_id": 101,
+            "tags": [
+              "GSUB",
+              "GPOS",
+              "GDEF"
+            ],
+            "output_path": "/tmp/layout-tables.json"
+          }
+        },
+        {
+          "purpose": "Export raw GPOS",
+          "arguments": {
+            "font_id": 101,
+            "tags": [
+              "GPOS"
+            ],
+            "output_path": "/tmp/GPOS.bin",
+            "format": "binary"
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_lookups",
+      "description": "Read the editable Lookups panel document as versioned JSON, including glyph classifications, classes, scripts/features, lookup rules, flags and anchors. Works with the panel closed. Return data unchanged except intended edits to set_lookups with the returned revision. Does not compile or change Features text. For large fonts use output_path to export data as a local JSON file instead of returning it inline.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "font_id": {
+            "type": "number",
+            "description": "Optional FontLab package id."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Optional font name match."
+          },
+          "output_path": {
+            "type": "string",
+            "description": "Optional absolute local JSON file path. Writes the data object and returns its path, revision and byte count instead of inline data."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Allow replacing output_path; default false."
+          }
+        },
+        "additionalProperties": false
+      },
+      "effect": "read; optionally export a JSON file; initializes the same editable document as opening the Lookups panel",
+      "result": "{version,font_id,revision,issue,data} or {version,font_id,revision,issue,data_path,json_bytes}",
+      "notes": [
+        "data is the complete editable visual model, not compiled GSUB/GPOS bytes or Features text. It includes glyphsList, groupsList, scriptsList, anchorsList and lookupsList plus optional compiler settings. Preserve all fields you do not intend to edit.",
+        "Lookup flags include process_ligatures: false for IgnoreLigatures. Omitted process_ligatures means true. Context rules, named lookup references and anchors remain structured JSON.",
+        "Use the returned font_id and revision in set_lookups. The revision is scoped to the open font and editable data; reread after changes, undo or reopening. issue reports existing import limitations without adding any UI label.",
+        "For large fonts use output_path. Noto Nastaliq lookup data is about 11 MB, exceeding the 8 MiB incoming MCP message limit for an inline replacement. The exported UTF-8 file contains only the data object. Edit that file locally, then use set_lookups with data_path, version and revision. File export refuses overwrite unless explicitly enabled."
+      ],
+      "examples": [
+        {
+          "purpose": "Read a complete Lookups document",
+          "arguments": {
+            "font_id": 101
+          }
+        },
+        {
+          "purpose": "Export large lookup data without a huge tool response",
+          "arguments": {
+            "font_id": 101,
+            "output_path": "/tmp/font-lookups.json"
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_lookups",
+      "description": "Replace the editable Lookups document with JSON from get_lookups. Validates references before one undoable edit. Requires the read revision to reject stale writes. Preserves Features text, last compiled tables and panel state. Does not compile; use Lookups panel Compile afterwards. dry_run validates without editing. data is the complete document, not a patch.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "font_id": {
+            "type": "number",
+            "description": "Optional FontLab package id."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Optional font name match."
+          },
+          "version": {
+            "type": "integer",
+            "description": "Exchange format version; must be 1."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Revision returned by get_lookups for this font."
+          },
+          "data_path": {
+            "type": "string",
+            "description": "Absolute local path to a JSON data object exported by get_lookups and optionally edited. Use instead of data for large documents; maximum 64 MiB."
+          },
+          "data": {
+            "type": "object",
+            "description": "Complete data object from get_lookups; retain unmodified fields and arrays. Internal underscore-prefixed metadata is not accepted."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Validate without modifying the document; default false. This does not verify binary compilation."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "revision"
+        ]
+      },
+      "effect": "one undoable visual Lookups document replacement; no compilation",
+      "result": "{status,changed,version,revision,compiled:false}",
+      "notes": [
+        "Read get_lookups first. Pass version, revision and the complete data object, retaining all unchanged arrays and fields. Missing core arrays, duplicate names, invalid references and internal metadata are rejected before committing.",
+        "dry_run runs structural/reference validation only; it does not guarantee binary compilation. Draft lookup rows follow the same rules as the editor.",
+        "The returned revision describes current committed data, including on dry_run. changed describes whether the supplied document differs. A no-op creates no undo command.",
+        "Features source, previous compiled tables and per-font panel preferences are preserved. Compile through the Lookups panel when ready; save_font persists the editable document in the native font.",
+        "Supply exactly one of data or data_path. data_path reads a local UTF-8 JSON object up to 64 MiB, with the same validation and undo as inline data. File exchange avoids the MCP incoming message limit. Pass the version and revision returned when exporting; they are not stored inside the data-only file."
+      ],
+      "examples": [
+        {
+          "purpose": "Validate a replacement (replace revision and data with the values read from this font)",
+          "arguments": {
+            "font_id": 101,
+            "version": 1,
+            "revision": "<revision from get_lookups>",
+            "data": {
+              "glyphsList": [],
+              "groupsList": [],
+              "scriptsList": [],
+              "anchorsList": [],
+              "lookupsList": []
+            },
+            "dry_run": true
+          }
+        },
+        {
+          "purpose": "Apply edited JSON from a large-font export",
+          "arguments": {
+            "font_id": 101,
+            "version": 1,
+            "revision": "<revision from get_lookups export>",
+            "data_path": "/tmp/font-lookups.json"
+          }
+        }
+      ]
+    },
+    {
       "name": "get_font_info",
       "description": "Return package-level font info JSON without glyph outlines. Full metadata can be large because it includes kerning, groups, features and lib data. For alignment zones and standard stems use get_font_hinting instead, or detail='hinting'; no Python required. Use set_font_info for metadata patches.",
       "inputSchema": {
@@ -790,7 +1578,7 @@
     },
     {
       "name": "set_font_info",
-      "description": "Patch FontInfo metadata on the active or requested font using FontInfo/Python-style field names. Accepts font_info as an object, or top-level fields. Common fields include familyName/family_name, styleName/style_name, postscriptFontName, postscriptFullName, openTypeNameDesigner, openTypeOS2VendorID, copyright, trademark, versionMajor, versionMinor, unitsPerEm/upm, ascender, descender, xHeight, capHeight, openTypeOS2WeightClass, openTypeOS2WidthClass, and masters:[{name,...}] for per-master patches. Does not replace arbitrary full VFJ font JSON.",
+      "description": "Patch FontInfo metadata on the active or requested font using FontInfo/Python-style field names. Accepts font_info as an object, or top-level fields. Common fields include familyName/family_name, styleName/style_name, postscriptFontName, postscriptFullName, openTypeNameDesigner, openTypeOS2VendorID, copyright, trademark, versionMajor, versionMinor, unitsPerEm/upm, ascender, descender, xHeight, capHeight, openTypeOS2WeightClass, openTypeOS2WidthClass, and masters:[{name,...}] for per-master patches. Other settings can be patched with other_data (or otherData). other_data.nametablePath is a font-wide custom .nam path; an empty string or null restores standard mapping. Setting it reloads the mapping. Does not replace arbitrary full VFJ font JSON.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1011,7 +1799,7 @@
     },
     {
       "name": "set_active_glyph",
-      "description": "Make a glyph current.",
+      "description": "Set the active package and internal current-glyph reference. Does not open or switch a glyph window, change its displayed glyph, or select glyphs in the Font window. UI-triggered actions still use the actual window selection; use run_actions with explicit glyph_names for model edits.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1036,7 +1824,8 @@
       "effect": "UI state mutation",
       "result": "{status:\"ok\",glyph:glyph_summary}",
       "notes": [
-        "Makes package active and sets current glyph; do not assume it opens a window or establishes a multi-glyph selection."
+        "Sets the active package and internal current-glyph reference only. It does not open or switch a glyph window, change the displayed glyph, or select glyphs in the Font window.",
+        "UI-triggered QAction commands follow the actual window selection, which can still be a different glyph. Use run_actions with explicit font_id and glyph_names for model edits."
       ],
       "examples": [
         {
@@ -1050,7 +1839,7 @@
     },
     {
       "name": "get_glyph",
-      "description": "Return full VFJ JSON for a glyph. Contours are exported with nodes_list: an array of node objects with x, y, type, and flag fields, instead of compact node strings. Use this for glyph geometry questions such as top, bottom, bounds, contours, nodes and point coordinates. The @ character glyph is named 'at'.",
+      "description": "Read one glyph. detail=construction returns compact layer names, anchors, component identities/transforms and width. Omit detail for full writable VFJ, including outlines, mask and bones. For just these two members use get_layer_geometry. Choose the representation needed for the operation; construction is not a replacement payload. For indexed node edits use get_glyph_nodes. Full contours use nodes_list with x, y, type and flags.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1093,11 +1882,12 @@
         ]
       },
       "effect": "read",
-      "result": "Full VFJ glyph object OR {glyph_name,construction}",
+      "result": "Full VFJ glyph object OR {glyph_name,construction,attachment?}",
       "notes": [
         "Omit detail for full VFJ; nodes_format defaults list. compact or nodes requests legacy compact strings. Full VFJ is not restricted by layer_name.",
-        "Construction-only inspection limits include 256 anchors and 4096 shapes per layer; complex sources can fail with a budget error. The response omits outlines.",
-        "Full VFJ embeds PNG image bytes for portable get/set round trips. Construction summaries are read-only projections, not valid set_glyph payloads."
+        "Construction inspection allows up to 256 anchors, 256 legacy components and 4096 shapes per layer. The response omits outlines. Supply mark_glyph for attachment candidates and optionally component_index for a logical ligature position.",
+        "Full VFJ embeds PNG image bytes for portable get/set round trips. Construction summaries are read-only projections, not valid set_glyph payloads.",
+        "Construction summaries include shape_index for editable live component instances; reuse it with edit_glyph_components without fetching full VFJ or node data. Legacy component records may lack an editable shape_index."
       ],
       "examples": [
         {
@@ -1113,7 +1903,7 @@
     },
     {
       "name": "build_glyph",
-      "description": "Build a glyph from a bounded explicit recipe using FontLab's construction engine. Inspect sources with get_glyph detail=construction first. Syntax: =ligature+mark@top_2[_top] or =base&second+mark@top[_top]. No expressions or implicit mark positioning. Validates dependencies and builds a temporary layer before committing. One exact master layer only; preserves other layers. Replaces target shapes/components/anchors and width. New glyphs are unencoded. Does not create OpenType substitutions. Returned resolved_components group numbers follow recipe order, not visual RTL order. Undo supported.",
+      "description": "Build a glyph from a bounded explicit recipe using FontLab's construction engine. Use get_glyph detail=construction when source anchors, layers or placement facts are not yet known. Syntax: =ligature+mark@top_2[_top] or =base&second+mark@top[_top]. No expressions or implicit mark positioning. Validates dependencies and builds a temporary layer before committing. One exact master layer only; preserves other layers. Replaces target shapes/components/anchors and width. New glyphs are unencoded. Does not create OpenType substitutions. Returned resolved_components group numbers follow recipe order, not visual RTL order. Undo supported.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1206,9 +1996,52 @@
           },
           "anchors": {
             "type": "array",
+            "minItems": 1,
             "maxItems": 64,
             "items": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "description": "Exact anchor name; each name may occur once per batch."
+                },
+                "x": {
+                  "type": "number",
+                  "description": "Layer-space x in font units; required for a new anchor. Clears expression_x unless also supplied."
+                },
+                "y": {
+                  "type": "number",
+                  "description": "Layer-space y in font units; required for a new anchor. Clears expression_y unless also supplied."
+                },
+                "expression_x": {
+                  "type": "string",
+                  "maxLength": 256,
+                  "description": "Native x expression; empty clears it."
+                },
+                "expression_y": {
+                  "type": "string",
+                  "maxLength": 256,
+                  "description": "Native y expression; empty clears it."
+                },
+                "cloud_enabled": {
+                  "type": "boolean",
+                  "description": "Enable cloud anchor participation; omitted preserves existing value."
+                },
+                "mark_enabled": {
+                  "type": "boolean",
+                  "description": "Enable mark anchor; true requires cloud_enabled."
+                },
+                "remove": {
+                  "type": "boolean",
+                  "description": "True removes an existing anchor. With true, supply only name and remove."
+                }
+              }
             }
           }
         },
@@ -1469,8 +2302,175 @@
       ]
     },
     {
+      "name": "get_layer_geometry",
+      "description": "Read the local mask and bones of one glyph layer. Returns mask.elements, bones.elements and bones.metadata as writable VFJ, plus mask_storage and the legacy mask name when applicable. Empty collections return empty arrays. Use set_layer_geometry to replace a member or edit_glyph_nodes with collection to edit individual nodes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "glyph_name": {
+            "type": "string",
+            "description": "Exact existing glyph name."
+          },
+          "layer_name": {
+            "type": "string",
+            "description": "Exact owner layer name. Defaults to the active outline layer."
+          },
+          "font_id": {
+            "type": "number",
+            "description": "Optional package id."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Optional font name."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "glyph_name"
+        ]
+      },
+      "effect": "read one layer",
+      "result": "{glyph_name,layer_name,mask_storage,legacy_mask_layer?,mask:{elements},bones:{elements,metadata}}",
+      "notes": [
+        "The mask and bones use the same VFJ member format as get_glyph. Empty collections return empty arrays. An active legacy mask resolves to its owner.",
+        "mask_storage is none, embedded or legacy. For a legacy mask, legacy_mask_layer identifies the physical layer. Coordinates are local to the stored shapes."
+      ],
+      "examples": [
+        {
+          "purpose": "Read both members on the Regular master of H",
+          "arguments": {
+            "glyph_name": "H",
+            "layer_name": "Regular"
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_layer_geometry",
+      "description": "Replace the local mask, bones, or both on one existing glyph layer with one undo step. Supply at least one member from get_layer_geometry. Omitted members, the outline and other layers are preserved. An empty elements array clears that member. A legacy mask keeps its physical layer and other attributes. Use get_vfj_schema(topic=element) for VFJ element fields.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "glyph_name": {
+            "type": "string",
+            "description": "Exact existing glyph name."
+          },
+          "layer_name": {
+            "type": "string",
+            "description": "Exact owner layer name. Defaults to the active outline layer."
+          },
+          "font_id": {
+            "type": "number",
+            "description": "Optional package id."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Optional font name."
+          },
+          "mask": {
+            "type": "object",
+            "description": "Replace only the mask artwork.",
+            "required": [
+              "elements"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "elements": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "bones": {
+            "type": "object",
+            "description": "Replace centerline shapes and metadata. Only plain contour elements are accepted. Omitted metadata defaults to an empty object.",
+            "required": [
+              "elements"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "elements": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "metadata": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Validate both members without changing the document or history. Default false."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "glyph_name"
+        ]
+      },
+      "effect": "mutate one layer with Undo, or validate with dry_run",
+      "result": "{status,glyph_name,layer_name,mask_element_count,bones_element_count}",
+      "notes": [
+        "Supply mask, bones, or both. Each supplied object replaces its member and requires an elements array. Omit a member to leave it untouched. Pass elements=[] to clear it. A legacy mask keeps its name, metrics and annotations.",
+        "Bones accept plain contour elements. Pass bones.metadata together with the shapes to retain it. Clearing bones also clears the metadata.",
+        "Both members are validated before the first change. Use dry_run=true to preview counts, then repeat with dry_run=false and check get_layer_geometry. For individual nodes, prefer edit_glyph_nodes with collection set to mask or bones."
+      ],
+      "examples": [
+        {
+          "purpose": "Validate one open centerline without changing the mask",
+          "arguments": {
+            "glyph_name": "H",
+            "layer_name": "Regular",
+            "bones": {
+              "elements": [
+                {
+                  "elementData": {
+                    "contours": [
+                      {
+                        "open": true,
+                        "nodes_list": [
+                          {
+                            "x": 80,
+                            "y": 0
+                          },
+                          {
+                            "x": 80,
+                            "y": 700
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ],
+              "metadata": {
+                "method": "manual"
+              }
+            },
+            "dry_run": true
+          }
+        },
+        {
+          "purpose": "Preview clearing only the mask shapes",
+          "arguments": {
+            "glyph_name": "H",
+            "layer_name": "Regular",
+            "mask": {
+              "elements": []
+            },
+            "dry_run": true
+          }
+        }
+      ]
+    },
+    {
       "name": "get_glyph_nodes",
-      "description": "Inspect indexed nodes in one glyph layer without full VFJ. Coordinates are local to each shape; shape_transform maps them to layer coordinates. Indices are zero-based storage indices. type=on is an endpoint, curve is an ordinary cubic Bezier handle, off is a quadratic handle. Returns vertical_extrema (y extrema) and horizontal_extrema (x extrema) indices of existing smooth curve extrema. Components/groups are reported as unsupported, never silently decomposed. Use before edit_glyph_nodes.",
+      "description": "Inspect indexed outline, mask or bones nodes in one glyph layer without full VFJ. Coordinates are local to each shape; shape_transform maps them to layer coordinates. Indices are zero-based storage indices. type=on is an endpoint, curve is an ordinary cubic Bezier handle, off is a quadratic handle. Returns vertical_extrema (y extrema) and horizontal_extrema (x extrema) indices of existing smooth curve extrema. Smart Corners filters expose their editable source nodes with smart_radius and smart_corner_applicable; other components/groups are unsupported. Use before edit_glyph_nodes.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1490,6 +2490,15 @@
             "type": "string",
             "description": "Exact layer; defaults to active layer."
           },
+          "collection": {
+            "type": "string",
+            "enum": [
+              "outline",
+              "mask",
+              "bones"
+            ],
+            "description": "Shape list to address. Default outline. Indices are local to this list. Use the same collection when reading and editing."
+          },
           "shape_index": {
             "type": "integer",
             "description": "Optional zero-based shape filter."
@@ -1505,11 +2514,12 @@
         ]
       },
       "effect": "read",
-      "result": "{glyph_name,layer_name,shapes:[{shape_index,shape_transform,editable,contours}]}",
+      "result": "{glyph_name,layer_name,collection,shapes:[{shape_index,shape_transform,editable,contours}]}",
       "notes": [
+        "collection defaults to outline. Use mask or bones for reference geometry. Read and edit the same layer and collection.",
         "Coordinates are shape-local. Apply shape_transform for layer-space geometry. All indices are zero-based and include handles.",
-        "Inspection is bounded to 10000 nodes and 1024 contours/shapes; use shape_index and contour_index filters. Components/groups are reported rather than expanded.",
-        "type=curve is an ordinary cubic Bezier handle; type=off is a quadratic handle. Contours include vertical_extrema (y) and horizontal_extrema (x) indices for existing differentiable extrema. The top-level edit_tool names edit_glyph_nodes."
+        "Inspection is bounded to 10000 nodes and 1024 contours/shapes; use shape_index and contour_index filters. Smart Corners filters expose editable source nodes; other components/groups are reported rather than expanded.",
+        "type=curve is an ordinary cubic Bezier handle; type=off is a quadratic handle. Contours include vertical_extrema (y) and horizontal_extrema (x) indices for existing differentiable extrema. Nodes include smart_corner_applicable and smart_radius (null for ordinary nodes). The top-level edit_tool names edit_glyph_nodes."
       ],
       "examples": [
         {
@@ -1522,7 +2532,7 @@
     },
     {
       "name": "edit_glyph_nodes",
-      "description": "Apply 1..256 sequential native node/curve edits to one existing non-Auto layer, atomically with Undo. No Python needed. Indices refer to the result of preceding operations; process original indices descending for insert/delete batches. Inspect first. Returns changed contours with fresh indices. Coordinates and vectors are shape-local font units. Supports on endpoints, off quadratic controls and curve cubic controls. For duplicate all vertical extrema horizontally by 5 use op=duplicate_extrema, axis=y, distance=5; it selects existing extrema and follows contour direction automatically. Components/groups must be edited at their source.",
+      "description": "Apply 1..256 sequential edits to outline, mask or bones nodes on one non-Auto layer with Undo. Bones do not support smart_corner filters. No Python needed. Indices refer to the result of preceding operations; process original indices descending for insert/delete batches. Inspect first. Returns changed contours with fresh indices. Coordinates and vectors are shape-local font units. Supports on endpoints, off quadratic controls and curve cubic controls. duplicate_extrema selects existing extrema on the specified axis and follows contour direction automatically. smart_corner sets a node radius (negative for ink traps) and edits the source contour in place. Smart Corners filters expose source node indices; other components/groups must be edited at their source.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1541,6 +2551,15 @@
           "layer_name": {
             "type": "string",
             "description": "Exact layer; defaults to active layer."
+          },
+          "collection": {
+            "type": "string",
+            "enum": [
+              "outline",
+              "mask",
+              "bones"
+            ],
+            "description": "Shape list to address. Default outline. Indices are local to this list. Use the same collection when reading and editing."
           },
           "dry_run": {
             "type": "boolean",
@@ -1570,7 +2589,8 @@
                     "duplicate_extrema",
                     "split",
                     "transform",
-                    "reverse"
+                    "reverse",
+                    "smart_corner"
                   ]
                 },
                 "shape_index": {
@@ -1604,7 +2624,11 @@
                 },
                 "smooth": {
                   "type": "boolean",
-                  "description": "For set/add: smooth flag; does not realign handles."
+                  "description": "For set/add: smooth flag; does not realign handles. For smart_corner: enable G2 corner smoothing (default false)."
+                },
+                "radius": {
+                  "type": "number",
+                  "description": "smart_corner only, required: nonzero radius in font units; positive rounds the corner, negative creates an ink trap. Preserves the editable source element and existing legacy filters. Only applicable on-curve corners are accepted."
                 },
                 "dx": {
                   "type": "number",
@@ -1665,8 +2689,9 @@
         ]
       },
       "effect": "mutate one glyph layer; Undo supported",
-      "result": "{status,glyph_name,layer_name,contours} with fresh node indices",
+      "result": "{status,glyph_name,layer_name,collection,contours} with fresh node indices",
       "notes": [
+        "Use the same collection as get_glyph_nodes. Bones only accept contour edits and do not support smart_corner filters.",
         "All operations run on cloned contours and validate before committing. dry_run returns the same staged geometry without changing the glyph.",
         "Indices refer to the geometry after preceding operations. Duplicate/delete original indices from highest to lowest or re-inspect. add inserts before node_index; node count appends.",
         "duplicate requires an on-curve node. Its dx/dy vector is the total original-to-copy separation. centered=true splits the displacement equally. move_handles defaults true; incoming control follows original, outgoing control follows copy.",
@@ -1675,7 +2700,8 @@
         "On endpoints, Off quadratic handles and Curve cubic handles are supported. At least two explicit on-curve nodes; cubics require two Curve handles; quadratic Off chains preserve implied knots; open endpoints must be on-curve. Auto layers, components and groups are rejected. No automatic decomposition. Unedited contour metadata, other contours/layers and metrics are preserved.",
         "Up to 256 operations and 10000 source nodes per call. Coordinates must remain finite within +/-10000000.",
         "duplicate_extrema selects existing differentiable extrema, excluding corners, open endpoints and flat plateaus. axis=y separates top/bottom extrema horizontally, axis=x separates left/right extrema vertically. distance is the total centered separation; the vector follows contour tangent direction. It does not insert missing extrema. Axes are shape-local.",
-        "split requires explicit line, single-quadratic or cubic segments. It rejects quadratic chains rather than treating them as cubic controls."
+        "split requires explicit line, single-quadratic or cubic segments. It rejects quadratic chains rather than treating them as cubic controls.",
+        "smart_corner requires node_index and nonzero radius; positive rounds, negative creates an ink trap. smooth=true enables G2 rounding. Inapplicable nodes are rejected atomically. Creates/reuses the live Smart Corners filter; subsequent reads and edits address source nodes. Other filters are not replaced."
       ],
       "examples": [
         {
@@ -1793,27 +2819,30 @@
     },
     {
       "name": "get_vfj_schema",
-      "description": "Discover writable VFJ glyph JSON: complete glyph/layer hierarchy, outlines/nodes, components/transforms, anchors, guidelines/hints, groups/builders, images, paint, metadata and references. Read overview for topics, then a topic for field types, defaults, examples and native semantics. Does not require an open font. Construction summaries are NOT writable VFJ.",
+      "description": "Reference for VFJ inspection or authoring; tools with self-contained argument schemas do not require this lookup. Discover writable VFJ glyph JSON: complete glyph/layer hierarchy, outlines/nodes, components/transforms, anchors, guidelines/hints, groups/builders, images, paint, metadata and references. Request a known topic directly for field types, defaults, examples and native semantics; use overview only to discover topic names. Does not require an open font. Construction summaries are NOT writable VFJ.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "topic": {
             "type": "string",
-            "description": "Schema topic; default overview lists all topics. glyph returns the full schema with referenced definitions."
+            "description": "Schema topic; default overview lists all topics. Returns one focused definition; plural topic aliases are accepted."
           },
           "include_examples": {
             "type": "boolean",
             "description": "Include examples, default true."
+          },
+          "include_dependencies": {
+            "type": "boolean",
+            "description": "Include full transitive definitions as self-contained schema; default false. Use this when referenced definitions are needed together; known topics can be requested directly."
           }
         },
         "additionalProperties": false
       },
       "effect": "read",
-      "result": "{topic,catalog_version,title,notes,sources,schema?,examples?,topics?}",
+      "result": "{topic,catalog_version,title,notes,definition?,related_topics?,schema?,examples?,topics?}",
       "notes": [
-        "Reads Resources/vfj_schema.json from the installed app package, without a font or Python. overview lists topics; glyph returns the complete hierarchy with transitive definitions.",
-        "Schema and examples describe writable VFJ, not construction summaries. Native parsing and semantic font checks are separate.",
-        "Missing/corrupt package data fails explicitly; it is not downloaded or loaded from Qt resources."
+        "Default responses contain one focused definition and related topic names. Plural aliases such as components are accepted.",
+        "Set include_dependencies:true to receive the full self-contained schema with transitive definitions. Ordinary component edits should use edit_glyph_components instead of replacing full VFJ."
       ],
       "examples": [
         {
@@ -1836,8 +2865,117 @@
       ]
     },
     {
+      "name": "edit_glyph_components",
+      "description": "Atomically add, set_transform or remove live component elements on one existing non-Auto unlocked layer, with Undo. Preserves outlines, masks/other layers, hints, anchors, metrics and metadata. Indices are original zero-based shape indices, not component ordinals. Each existing index may occur once. Additions append in operation order. Use get_glyph detail=construction to inspect components; editable live components carry shape_index. Dry run validates all operations before any changes. Matrices are absolute [a,b,c,d,tx,ty], x'=a*x+c*y+tx; y'=b*x+d*y+ty. No Python or whole-glyph replacement needed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "font_id": {
+            "type": "number",
+            "description": "Optional font package id."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Optional font name."
+          },
+          "glyph_name": {
+            "type": "string",
+            "description": "Exact existing destination glyph."
+          },
+          "layer_name": {
+            "type": "string",
+            "description": "Exact existing destination layer."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Validate without changes, default false."
+          },
+          "operations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "op"
+              ],
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "add",
+                    "set_transform",
+                    "remove"
+                  ]
+                },
+                "glyph_name": {
+                  "type": "string",
+                  "description": "add: source glyph in the same font."
+                },
+                "source_layer": {
+                  "type": "string",
+                  "description": "add: exact source layer; defaults to destination layer."
+                },
+                "shape_index": {
+                  "type": "integer",
+                  "description": "set_transform/remove: original shape index of a live component."
+                },
+                "matrix": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 6,
+                  "maxItems": 6,
+                  "description": "Required for set_transform; add defaults to identity."
+                }
+              }
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "glyph_name",
+          "layer_name",
+          "operations"
+        ]
+      },
+      "effect": "mutate one layer with Undo; dry_run is read-only",
+      "result": "{status:\"validated\",operations} or {status:\"ok\",glyph_name,layer_name,components:[{shape_index,glyph_name,source_layer,matrix}]}",
+      "notes": [
+        "All operations validate before application. Only live component instances are targeted. Non-component shapes, hints, anchors, metadata, metrics and other layers remain unchanged.",
+        "Existing targets use original shape indices, each at most once. New components append. set_transform assigns an absolute affine matrix; automatically attached components cannot have their transform overridden.",
+        "Sources must exist and have the specified layer; cyclic and over-budget dependency graphs are rejected. Auto or locked destinations are rejected."
+      ],
+      "examples": [
+        {
+          "purpose": "Preview a component placement",
+          "arguments": {
+            "glyph_name": "composite.example",
+            "layer_name": "Regular",
+            "dry_run": true,
+            "operations": [
+              {
+                "op": "add",
+                "glyph_name": "A",
+                "matrix": [
+                  1,
+                  0,
+                  0,
+                  1,
+                  20,
+                  30
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "set_glyph",
-      "description": "Replace a whole glyph with writable VFJ JSON, or create with create:true. Supports layers, outlines/nodes, components and element transforms, anchors, hints/guidelines, groups, paint and metadata; discover exact structure with get_vfj_schema. Read full get_glyph first and preserve unrelated data. Construction summaries are not VFJ. nodes_list takes precedence over nodes. dry_run validates a detached glyph without committing. Pass glyph_data as an object. Omitted fields use native defaults; this is NOT a patch. See schema overview for replacement and serialization limitations.",
+      "description": "Whole-glyph replacement or creation. Prefer a scoped editing tool when it supports the requested change and preserves unrelated data. Replace a whole glyph with writable VFJ JSON, or create with create:true. Supports layers, outlines/nodes, mask, bones, components and element transforms, anchors, hints/guidelines, groups, paint and metadata; discover exact structure with get_vfj_schema. When replacing an existing glyph, read full get_glyph and preserve unrelated data. Construction summaries are not VFJ. nodes_list takes precedence over nodes. dry_run validates a detached glyph without committing. Pass glyph_data as an object. Omitted fields use native defaults; this is NOT a patch. See schema overview for replacement and serialization limitations.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1878,7 +3016,7 @@
         "This example makes a simple rectangular outline named H, not a designed H letter. create defaults false. create:true updates an existing glyph too; it is not create-only.",
         "Supply a VFJ glyph object, never an entire font document. Replaces all layers and copies mark, note, lib, tags, selections, Unicode encodings, OpenType class/variation-selector data and Sigma metadata. Omitted writable values reset; use the complete readback as the edit base.",
         "glyph_name selects and names the target; do not rely on glyph_data.name to rename it. Unicode is VFJ hex text, e.g. \"0048\". Use get_glyph output to preserve fields during edits.",
-        "Call get_vfj_schema for the full construction hierarchy. dry_run:true performs the same structural and detached native parsing as a write, without committing or adding undo history. Errors identify JSON paths where available.",
+        "Request the relevant get_vfj_schema topic directly when its definition is needed; overview is optional discovery. dry_run:true performs the same structural and detached native parsing as a write, without committing or adding undo history. Errors identify JSON paths where available.",
         "Native normalization ranges are checked for affine offsets and layer widths. A parsed glyph does not prove component dependency validity, expression results, or rendering correctness; verify readback.",
         "Embedded chat allows glyph_data up to 262144 UTF-16 code units (compact JSON). Glyph/schema reads are kept intact up to 524288 code units; larger reads fail explicitly. These are chat-specific limits, not VFJ format limits.",
         "Catalog validation intentionally supports its own documented JSON Schema vocabulary; it is not a general-purpose validator. Legacy opaque metadata remains extensible."
@@ -2678,7 +3816,7 @@
     },
     {
       "name": "list_actions",
-      "description": "List FontLab action ids for run_actions. Returns id (snake_case JSON key) and label (Tools > Actions menu name). Call this when the user names an action in natural language, for example query='overlap' -> remove_overlap. Then call run_actions with {\"id\":\"remove_overlap\"}.",
+      "description": "Discover unresolved FontLab action ids for run_actions. Returns id (snake_case JSON key) and label (Tools > Actions menu name). Reuse a known id; query filters unknown names, for example overlap -> remove_overlap.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2704,14 +3842,242 @@
       ]
     },
     {
+      "name": "add_serifs",
+      "description": "Fit serifs to Latin, Cyrillic and Greek letters and figures 1, 2, 3, 4, 5 and 7 using Bones. Preview with dry_run. Returns placements, sources, limitations and skips per glyph. Applying may create reusable source glyphs.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "glyph_names": {
+            "type": "array",
+            "description": "Exact glyph names or omit for the current selection."
+          },
+          "style": {
+            "type": "string",
+            "description": "smooth (default), slab or wedge."
+          },
+          "output": {
+            "type": "string",
+            "description": "corners for automatic Corner components, components (default) for Caps, elements or outline."
+          },
+          "terminal": {
+            "type": "string",
+            "description": "Limit new serifs to foot, head, beak or curve. Omit for all eligible ends."
+          },
+          "variants": {
+            "type": "object",
+            "description": "Capital treatments. C: raised, upper, both or plain. G: raised, upper, spur or plain. E (also F): plain or both. Both can shorten the middle arm. J: both, left or plain. N: left or plain. R: outward, both or plain. Slab defaults to raised on C and G, which points down and rises only if the Bone slopes down with room above."
+          },
+          "length": {
+            "type": "number",
+            "description": "Projection in font units. Omit for automatic sizing."
+          },
+          "thickness": {
+            "type": "number",
+            "description": "Slab thickness or smooth tip thickness in font units."
+          },
+          "base": {
+            "type": "number",
+            "description": "Thickness at the stem before rounding in font units. Match thickness for a flat edge."
+          },
+          "radius": {
+            "type": "number",
+            "description": "Smooth corner radius in font units. Zero keeps a sharp join."
+          },
+          "roundness": {
+            "type": "number",
+            "description": "Legacy percentage of automatic radius. Ignored when radius is set."
+          },
+          "root": {
+            "type": "number",
+            "description": "Wedge root thickness in font units."
+          },
+          "tip": {
+            "type": "number",
+            "description": "Wedge tip thickness in font units. Zero gives a point."
+          },
+          "overrides": {
+            "type": "object",
+            "description": "foot, head, beak or curve objects with optional style, dimensions or source (_cap.* or _corner.* in component mode)."
+          },
+          "restyle": {
+            "type": "boolean",
+            "description": "Also reshape existing serifs. Default false."
+          },
+          "layer_mode": {
+            "type": "string",
+            "description": "active (default), visible or masters."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Preview without edits or history. Default false."
+          },
+          "undo": {
+            "type": "boolean",
+            "description": "Record undo history. Default true."
+          },
+          "font_id": {
+            "type": "number",
+            "description": "FontLab package ID."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Font name."
+          }
+        },
+        "additionalProperties": false
+      },
+      "effect": "glyph mutation, dry_run previews without history",
+      "result": "{status,glyph_count,glyphs} with terminal locations, dimensions, sources and skips",
+      "notes": [
+        "Use dry_run to preview the same settings before applying. Use layer_mode masters for coordinated placements across compatible masters. Active edits only affect the active layer.",
+        "Use corners for automatic Corner components, components for Caps, elements for separate overlapping shapes or outline for direct contour edits. Profiles are reusable. With components, select a custom source in an override. The terminal filter limits additions to one type.",
+        "Omit variants for automatic placement based on Bones and clearance. The default slab on C and G points down. It also rises when the upper Bone slopes down and there is room. C keeps its lower cut and G keeps its bar. E controls the middle arm of E and F. Smooth and Wedge fit a two-sided serif where there is room, shortening long arms as needed. Slab keeps the middle arm plain. The terminal report gives arm_inset in font units.",
+        "Automatic sizing uses stem measurements. Set dimensions in font units to override them. Set restyle to true to include existing serifs."
+      ],
+      "examples": [
+        {
+          "purpose": "Preview an automatic slab on G with two serifs on C and a plain leg on R",
+          "arguments": {
+            "glyph_names": [
+              "C",
+              "G",
+              "R"
+            ],
+            "style": "slab",
+            "variants": {
+              "C": "both",
+              "R": "plain"
+            },
+            "dry_run": true
+          }
+        },
+        {
+          "purpose": "Preview smooth feet and wedge beaks across masters",
+          "arguments": {
+            "glyph_names": [
+              "H",
+              "E"
+            ],
+            "style": "smooth",
+            "overrides": {
+              "beak": {
+                "style": "wedge"
+              }
+            },
+            "layer_mode": "masters",
+            "dry_run": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "change_weight",
+      "description": "Change glyph weight in place using the Actions solver. Supply weight and/or contrast, or use x and/or y for independent stem changes. Compatible weight masters provide Axial and calibrate Bones. Otherwise the action uses Bones alone. Skips ineligible layers. Returns the same target and contour summaries as run_actions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "glyph_names": {
+            "type": "array",
+            "description": "Exact glyph names. Omit to use the current selection in this font."
+          },
+          "weight": {
+            "type": "integer",
+            "description": "Target weight from 1 to 1000. Omit for contrast alone."
+          },
+          "traditional_contrast": {
+            "type": "boolean",
+            "description": "Apply the letter’s stroke contrast rules in Bones, including supported Arabic, Devanagari, Bengali and Gujarati letters. Default false."
+          },
+          "width": {
+            "type": "integer",
+            "description": "Target ink width as a percentage of the automatic result, preserving stem thickness (50 to 200, default 100)."
+          },
+          "keep_width": {
+            "type": "boolean",
+            "description": "Restore the original horizontal outline bounds and advance. Overrides width."
+          },
+          "keep_height": {
+            "type": "boolean",
+            "description": "Restore the original vertical outline bounds."
+          },
+          "contrast": {
+            "type": "integer",
+            "description": "Percent from -42 to 42. Positive values thicken vertical strokes and thin horizontal ones."
+          },
+          "mix": {
+            "type": "integer",
+            "description": "Linear percentage from Axial (0) to calibrated Bones (100, default). Negative values and values above 100 extrapolate."
+          },
+          "x": {
+            "type": "integer",
+            "description": "Change in vertical stem thickness in font units. Omitted axis defaults to zero."
+          },
+          "y": {
+            "type": "integer",
+            "description": "Change in horizontal stroke thickness in font units. Omitted axis defaults to zero."
+          },
+          "layer_mode": {
+            "type": "string",
+            "description": "active, visible, or masters. Default active."
+          },
+          "undo": {
+            "type": "boolean",
+            "description": "Create undo history. Default true."
+          },
+          "font_id": {
+            "type": "number",
+            "description": "Optional FontLab package id."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Optional font name match."
+          }
+        },
+        "additionalProperties": false
+      },
+      "effect": "glyph mutation, undo defaults to true",
+      "result": "{status,glyph_count,glyphs,contour_counts_before,contour_counts_after}",
+      "notes": [
+        "Use exact glyph names. Omitting glyph_names targets the current selection in this font. Counts describe the requested targets. Locked and other ineligible layers may be skipped.",
+        "Supply weight and/or contrast, or supply x and/or y for independent deltas in font units. The modes are mutually exclusive. Mix defaults to 100 and permits signed integer extrapolation.",
+        "The same operation is available to Python as flPackage.changeWeight and fontpr.change_weight."
+      ],
+      "examples": [
+        {
+          "purpose": "Use 99% calibrated Bones at weight 700",
+          "arguments": {
+            "font_id": 101,
+            "glyph_names": [
+              "H",
+              "n"
+            ],
+            "weight": 700,
+            "mix": 99
+          }
+        },
+        {
+          "purpose": "Thicken vertical stems and thin horizontal strokes on master layers",
+          "arguments": {
+            "font_id": 101,
+            "glyph_names": [
+              "H"
+            ],
+            "x": 20,
+            "y": -5,
+            "layer_mode": "masters"
+          }
+        }
+      ]
+    },
+    {
       "name": "run_actions",
-      "description": "Run FontLab actions on explicit glyph names or the current glyph selection. Use list_actions to map user phrases to action ids. Action ids are snake_case. Metrics: auto_space autosets sidebearings on target glyphs; auto_kern computes/applies kerning for left/right or pairs (optional master_name, apply). Shadow and extrude accept distance (offset length), optional angle (degrees), thickness, or explicit dx/dy/thickness — example shadow: {\"id\":\"shadow\",\"distance\":50,\"thickness\":10}. Example remove overlap: {\"actions\":[{\"id\":\"remove_overlap\"}],\"glyph_names\":[\"B\"],\"layer_mode\":\"active\"}. Example auto kern: {\"actions\":[{\"id\":\"auto_kern\",\"left\":\"A\",\"right\":\"V\"}]}. Example move glyph: {\"actions\":[{\"id\":\"shift\",\"horizontal\":0,\"vertical\":100}]}. CamelCase ids such as removeOverlap are accepted. Do not use a generic Transform action. Use this for whole-glyph actions, not partial node edits.",
+      "description": "Run FontLab actions on explicit glyph names or the current glyph selection. Actions execute in array order; a later error does not roll back earlier edits. Stroke actions operate on unlocked, simple contour elements, skipping locked/auto/instance layers and components/composites. add_stroke requires positive thickness (width alias) and accepts VFJ stroke keys; defaults are proportion 50, contrast 100, rotation 0, join miter, miter_limit 3, cap0/cap1 butt, tolerance 1, remove_overlap false. It replaces stroke parameters and preserves pen brush and fill. expand_stroke accepts optional outer_only (default false); remove_stroke only removes the pen. Results include stroke_actions:[{id,changed_shapes}]. flatten_glyph does not expand strokes. Use list_actions when the action id is unresolved. Action ids are snake_case. Metrics: auto_space autosets sidebearings on target glyphs; auto_kern computes/applies kerning for left/right or pairs (optional master_name, apply). shadow and extrude accept distance and angle (offset in degrees) or dx/dy, plus thickness and parallax (%). Shadow offers shading solid (default), fixed or halftone. Its patterns use opacity and blur (0–500 font units). With no shading specified, opacity below 100% or positive blur selects fixed. Extrude offers solid (default), edges, flat, fixed, contour (follow outlines) or halftone. light_x and light_y set light position in percent of em for flat and extrude patterns. opacity sets maximum stroke width or dot coverage. thickness sets the edge width. For fixed strokes on extrude and shadow, stroke_direction is parallel to the offset (default), perpendicular, or custom with hatch_angle in degrees. An explicit hatch_angle alone retains the custom angle. To blur the glyph itself, use gaussian_blur with shading fixed (strokes at hatch_angle, default) or halftone, radius (0–500 font units) and opacity. All three effects use opacity (0% clear, 100% fully opaque) and frequency (1–300 strokes or dots per em). Halftone uses dot_shape round (default) or square and hatch_angle for grid rotation. For oblique use slant in degrees, scale in percent and bones true for Bones or false for Classic (default). For example, {\"id\":\"shadow\",\"distance\":50,\"thickness\":10,\"opacity\":50,\"blur\":25,\"hatch_angle\":45,\"frequency\":48}. Example remove overlap: {\"actions\":[{\"id\":\"remove_overlap\"}],\"glyph_names\":[\"B\"],\"layer_mode\":\"active\"}. Example auto kern: {\"actions\":[{\"id\":\"auto_kern\",\"left\":\"A\",\"right\":\"V\"}]}. Example move glyph: {\"actions\":[{\"id\":\"shift\",\"horizontal\":0,\"vertical\":100}]}. CamelCase ids such as removeOverlap are accepted. Do not use a generic Transform action. Use this for whole-glyph actions, not partial node edits.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "actions": {
             "type": "array",
-            "description": "Array of action JSON objects with id and parameters."
+            "description": "Array of action objects. For change_weight use bones:{weight:700,contrast:0,mix:100} or bones:{offsets:{x:20,y:10},mix:50}."
           },
           "glyph_names": {
             "type": "array",
@@ -2740,13 +4106,18 @@
         ]
       },
       "effect": "glyph/kerning mutation; undo defaults true",
-      "result": "{status,glyph_count,glyphs,contour_counts_before,contour_counts_after,metrics_actions?}",
+      "result": "{status,glyph_count,glyphs,contour_counts_before,contour_counts_after,metrics_actions?,stroke_actions?}",
       "notes": [
         "actions must be a nonempty array of objects with id; all entries are checked for known IDs before execution. Explicit glyph_names must be nonempty strings. Omitted targets use shared GUI selection only when it belongs to the requested font. layer_mode defaults active; locked/instance layers can be skipped.",
+        "For change_weight put weight, contrast and mix inside bones. For independent changes put x and y under bones.offsets. The standalone change_weight tool takes flat parameters.",
         "Use list_actions; do not invent generic Transform parameters. Common supported examples: remove_overlap; shift(horizontal,vertical); shadow/extrude(distance,angle,thickness) or (dx,dy,thickness). Other parameters are action-specific; consult explain/native action definitions.",
         "auto_space targets glyphs; auto_kern takes left/right, or pairs:[{left,right}], optionally master_name and apply:false. With exactly two glyph_names it can infer left/right. Use explicit pairs to avoid ambiguity.",
         "auto_kern result is metrics_actions[].result.pairs:[{left,right,value,applied}]. All pair names are resolved and values computed before any pair is applied. The named master is validated and used for both computation and writing. A computed zero is NOT applied even with apply:true, so it does not clear an existing pair.",
-        "Metrics actions execute during validation; generic actions run afterward as a program. Multi-action ordering/atomicity is not guaranteed across these categories. Use one action per call when order matters. A failed contour-loss check does not roll back."
+        "Actions execute in array order, including mixed stroke, metrics and native actions. The call is not atomic: a later error does not roll back earlier actions. A failed contour-loss check does not roll back.",
+        "add_stroke requires positive thickness (width is an alias; thickness takes precedence). Other VFJ stroke keys are optional: proportion (0..100, default 50), contrast (nonnegative, default 100), rotation (degrees, default 0), join (miter/bevel/round, default miter), miter_limit (>=1, default 3), cap0/cap1 (butt/square/round/horizontal/vertical/fixed, default butt), cap_offset0/1, cap_shaping0/1, cap_curvature0/1 (percent), cap_rotation0/1 (degrees), tolerance (>0, default 1), remove_overlap (boolean, default false). It replaces stroke parameters and preserves the element fill and pen brush.",
+        "expand_stroke accepts outer_only (boolean, default false), uses the same native operation as flShape.expandStroke(), and replaces the pen with filled contours. remove_stroke accepts no parameters and retains the centerline and fill. flatten_glyph does not expand strokes.",
+        "Stroke actions process all unlocked simple contour elements in target layers, independently of window focus or element selection. Components, composites, locked elements, and locked/auto/instance layers are skipped. layer_mode selects active, visible, or master layers. stroke_actions returns one {id,changed_shapes} per stroke action; zero changes is a successful no-op.",
+        "All stroke action keys, numeric ranges, cap/join names and boolean types are validated before any action executes. CamelCase ids and nested parameters objects are accepted."
       ],
       "examples": [
         {
@@ -2762,6 +4133,30 @@
                 "id": "shift",
                 "horizontal": 0,
                 "vertical": 100
+              }
+            ]
+          }
+        },
+        {
+          "purpose": "Create and expand live strokes in every editable element of the target glyph",
+          "arguments": {
+            "font_id": 101,
+            "glyph_names": [
+              "icon"
+            ],
+            "layer_mode": "active",
+            "actions": [
+              {
+                "id": "add_stroke",
+                "thickness": 40,
+                "proportion": 50,
+                "cap0": "round",
+                "cap1": "round",
+                "join": "round",
+                "miter_limit": 2
+              },
+              {
+                "id": "expand_stroke"
               }
             ]
           }
@@ -2825,7 +4220,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "Python code."
+            "description": "Python code. Source/output limits and the cooperative time budget are configurable with get_mcp_settings/set_mcp_settings."
           }
         },
         "additionalProperties": false,
@@ -2837,9 +4232,9 @@
       "result": "{success,output,stdout,stderr,entries,error:{traceback?}}",
       "notes": [
         "Runs Python inside FontLab, not a shell, browser, or the external caller. No generic default_api tool namespace. Import fontpr for tool calls.",
-        "Code must be nonempty and <=32768 characters. Traced Python deadline 5 seconds; stdout/stderr each bounded to 65536 characters. Native calls can outlast deadline.",
+        "Default limits: nonempty source <=32768 characters, cooperative Python deadline 5 seconds, stdout/stderr each <=65536 characters. Read/change these limits with get_mcp_settings/set_mcp_settings. Native calls can outlast the deadline.",
         "Exception sets isError:true and success:false; retains stdout/stderr and traceback. Earlier changes are not rolled back.",
-        "get_python_output log retains at most 200 entries; entries from this tool are truncated to 8192 characters in the log (returned run_python output is separate)."
+        "get_python_output log retains 200 entries by default (configurable); entries from this tool are truncated to 8192 characters in the log (returned run_python output is separate)."
       ],
       "examples": [
         {
@@ -2857,8 +4252,8 @@
         "type": "object",
         "properties": {
           "lines": {
-            "type": "number",
-            "description": "Maximum output entries to return. Default 50, maximum 200."
+            "type": "integer",
+            "description": "Maximum output entries to return. Default 50; capped by python_output_log_entries from get_mcp_settings (default 200)."
           }
         },
         "additionalProperties": false
@@ -2878,5 +4273,5 @@
       ]
     }
   ],
-  "tool_count": 49
+  "tool_count": 66
 }
